@@ -1,0 +1,19 @@
+# Files git should NOT keep for MyBot.
+
+# The compiled bot. MetaEditor rebuilds it from MyBot.mq5 (press F7).
+*.ex5
+
+# Strategy Tester reports and result tables. They are large and can be
+# recreated by running the .ini files (see README.md).
+*.htm
+*.html
+*.png
+*.xml
+*.csv
+
+# Personal Claude Code settings: never share these.
+.claude/settings.local.json
+
+# Windows clutter.
+Thumbs.db
+desktop.ini
