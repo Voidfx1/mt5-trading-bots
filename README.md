@@ -120,6 +120,23 @@ These are built into the code and must never be broken (see also
 
 MyBot only runs while MT5 is open and the computer is on and awake.
 
+### Running MyBot on several charts
+
+You can attach MyBot to several charts at once, one per pair (for example
+EURUSDm, USDJPYm, AUDUSDm and USDCADm, all H1). Each chart runs its own copy:
+
+- Each copy only opens and looks after trades on **its own chart's pair**.
+- The **daily loss limit adds up the whole account**, so once the account as a
+  whole is down 3% for the day, every copy stops opening new trades. Trades
+  that are already open keep their stop loss, so on a bad day the total loss
+  can still go past 3% (each open trade risks about 1% more).
+- All copies can share the same MagicNumber; their trades are told apart by pair.
+- If MyBot is put on two charts of the **same** pair by mistake, a shared lock
+  (visible in MT5 under Tools → Global Variables, F3) stops both copies opening
+  a trade there at the same moment. It's still best to have one copy per pair.
+- If several copies send phone notifications at the same moment, MyBot waits
+  and retries, because MT5 only accepts about 2 notifications per second.
+
 ---
 
 ## How we tested it

@@ -58,13 +58,25 @@
 //   - Daily loss limit: after losing DailyLossLimitPercent of the balance
 //     in one day, no new trades until the next day.
 //
+// RUNNING SEVERAL COPIES (one per chart, e.g. four different pairs)
+//   - Each copy only opens and looks after trades on its OWN chart's
+//     symbol, so copies on different pairs never touch each other's trades.
+//   - The daily loss limit adds up the WHOLE account (every symbol), so
+//     once the account as a whole is down that much, all copies stop
+//     opening new trades for the day.
+//   - All copies can use the same MagicNumber: their trades are told apart
+//     by symbol.
+//   - A shared "lock" per symbol makes sure that, even if two copies are
+//     put on charts of the SAME symbol by mistake, they can never both
+//     open a trade there at the same moment.
+//
 // "R" IN THIS FILE
 //   1R = the distance from the entry price to the ORIGINAL stop loss, i.e.
 //   the amount you risked. "Profit of 1R" means price has moved in your
 //   favour by the same distance as your stop loss.
 //+------------------------------------------------------------------+
 #property copyright   "MyBot"
-#property version     "1.20"
+#property version     "1.21"
 #property description "20/50 EMA crossover bot. One trade per symbol, fixed % risk, SL and TP on every trade."
 #property description "Refuses to trade a real-money account unless AllowLiveTrading = true."
 
@@ -576,6 +588,35 @@ TRADE_ATTEMPT TryOpenTrade(const ENUM_ORDER_TYPE orderType, const double atrValu
       return ATTEMPT_FINISHED;
    }
 
+   // --- Take this symbol's lock -------------------------------------
+   // Several copies of MyBot can run at once, one per chart. Normally each
+   // copy has its own symbol. But if two copies were ever put on charts of
+   // the SAME symbol (easy to do by mistake), both could see "no trade open"
+   // at the very same moment and both open one, breaking the
+   // one-trade-per-symbol rule. So a copy must first take the symbol's lock,
+   // which only one copy can hold at a time, and hand it back when done.
+   // Copies on DIFFERENT symbols use different locks and never wait for
+   // each other.
+   if(!TakeSymbolLock())
+   {
+      PrintSkip(side, "another copy of MyBot is opening a trade on " + _Symbol + " right now");
+      return ATTEMPT_FINISHED;
+   }
+   TRADE_ATTEMPT outcome = CheckAndSendOrder(orderType, atrValue);
+   ReleaseSymbolLock();
+   return outcome;
+}
+
+//+------------------------------------------------------------------+
+//| The rest of TryOpenTrade: the checks that must not be interrupted|
+//| by another copy on the same symbol, then sending the order.      |
+//| Only called while this copy holds the symbol's lock.             |
+//+------------------------------------------------------------------+
+TRADE_ATTEMPT CheckAndSendOrder(const ENUM_ORDER_TYPE orderType, const double atrValue)
+{
+   bool   isBuy = (orderType == ORDER_TYPE_BUY);
+   string side  = SideText(orderType);
+
    // --- Check 3: only one trade at a time on this symbol ------------
    if(HasOpenPositionOnSymbol())
    {
@@ -667,6 +708,12 @@ TRADE_ATTEMPT TryOpenTrade(const ENUM_ORDER_TYPE orderType, const double atrValu
                       " (code " + IntegerToString((int)result) + ")");
       return ATTEMPT_FINISHED;
    }
+
+   // MT5 can take a moment to add a new trade to its list of open trades.
+   // Wait for it (at most 3 seconds) before the lock is handed back, so
+   // another copy asking "is a trade already open here?" gets the right answer.
+   for(int i = 0; i < 30 && !HasOpenPositionOnSymbol(); i++)
+      Sleep(100);
 
    // The real fill price can differ a little from the price we asked for.
    double filledAt = trade.ResultPrice();
@@ -1017,6 +1064,65 @@ bool ReadIndicator(const int handle, const int count, double &values[])
 }
 
 //+------------------------------------------------------------------+
+//| THE SYMBOL LOCK                                                  |
+//| A shared note kept by MT5 (a "global variable of the terminal",  |
+//| you can see them with F3) that every copy of MyBot can read.     |
+//| It holds 0 when the lock is free, or the time a copy took it.    |
+//| GlobalVariableSetOnCondition changes it in one single step, so   |
+//| two copies can never both take it.                               |
+//+------------------------------------------------------------------+
+string SymbolLockName()
+{
+   return "MyBot.lock." + _Symbol;           // one lock per symbol
+}
+
+//+------------------------------------------------------------------+
+//| Takes this symbol's lock. Waits up to 5 seconds if another copy  |
+//| holds it (normally that takes well under a second).              |
+//| Returns false if the lock couldn't be taken.                     |
+//+------------------------------------------------------------------+
+bool TakeSymbolLock()
+{
+   string name = SymbolLockName();
+
+   // Create the note if it doesn't exist yet. "Temp" means MT5 deletes it
+   // when MT5 closes, so a lock can never be left behind after a restart.
+   // (If another copy creates it at the same moment, that's fine too.)
+   if(!GlobalVariableCheck(name) && !GlobalVariableTemp(name) && !GlobalVariableCheck(name))
+   {
+      Print("MyBot: could not create the shared lock for ", _Symbol, " (error ", GetLastError(), ").");
+      return false;
+   }
+
+   for(int attempt = 0; attempt < 50; attempt++)
+   {
+      double now = (double)TimeLocal();
+
+      // Free (0)? Take it by writing the current time.
+      if(GlobalVariableSetOnCondition(name, now, 0.0))
+         return true;
+
+      // Held for more than 30 seconds? Then the copy holding it must have
+      // stopped half-way (for example it was removed from its chart), so
+      // take it over.
+      double heldSince = GlobalVariableGet(name);
+      if(heldSince > 0.0 && now - heldSince > 30.0 && GlobalVariableSetOnCondition(name, now, heldSince))
+         return true;
+
+      Sleep(100);                            // wait a tenth of a second, then try again
+   }
+   return false;
+}
+
+//+------------------------------------------------------------------+
+//| Hands this symbol's lock back, so other copies can use it.       |
+//+------------------------------------------------------------------+
+void ReleaseSymbolLock()
+{
+   GlobalVariableSet(SymbolLockName(), 0.0);
+}
+
+//+------------------------------------------------------------------+
 //| True if ANY trade is already open on this chart's symbol.        |
 //| This includes trades you opened by hand, so the bot never        |
 //| stacks a second trade on top of an existing one.                 |
@@ -1136,9 +1242,34 @@ void Report(const string message)
       return;                               // backtests never send notifications
 
    // MT5 only allows 255 characters per notification, so cut off anything longer.
-   if(!SendNotification(StringSubstr(message, 0, 255)))
-      Print("MyBot: could not send the phone notification (error ", GetLastError(),
-            "). Check Tools > Options > Notifications.");
+   string text = StringSubstr(message, 0, 255);
+
+   // MT5 also only allows about 2 notifications per second (and 10 per
+   // minute). When several copies of MyBot run at once, a few of them can
+   // try to send at the very same moment, for example when a new hourly
+   // candle starts on all the charts together. If MT5 says "too often",
+   // wait a second and try again (up to 3 tries) instead of losing it.
+   for(int attempt = 1; attempt <= 3; attempt++)
+   {
+      ResetLastError();
+      if(SendNotification(text))
+         return;                            // sent
+
+      int error = GetLastError();
+      if(error != ERR_NOTIFICATION_TOO_FREQUENT)
+      {
+         Print("MyBot: could not send the phone notification (error ", error,
+               "). Check Tools > Options > Notifications.");
+         return;
+      }
+      if(attempt == 3)
+      {
+         Print("MyBot: MT5 says phone notifications are being sent too often, so this one ",
+               "was not sent. The message above is still here in the log.");
+         return;
+      }
+      Sleep(1000);                          // wait 1 second before trying again
+   }
 }
 
 //+------------------------------------------------------------------+
