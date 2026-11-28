@@ -11,6 +11,12 @@
 *.xml
 *.csv
 
+# Index prices downloaded by history_tools\Get-IndexData.ps1: free Yahoo data,
+# downloaded again whenever it is needed, so it is never stored here.
+history_tools/data/
+yahoo_raw/
+*.json
+
 # Personal Claude Code settings: never share these.
 .claude/settings.local.json
 

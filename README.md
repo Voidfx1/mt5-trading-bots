@@ -462,10 +462,15 @@ loss, and there were no errors.
 | `strategy_tests/*.ini` | Breakout and IndexDip on Exness price history: before 2023, and 2023 to today |
 | `strategy_tests/spx_history/*.ini` | IndexDip on S&P 500 history from 2000 (main run, 2008/2020/2022, 2007–2022 check, double-spread test) |
 | `strategy_tests/index_history/*.ini` | IndexDip on Nasdaq 100, Dow Jones and DAX history from 2000 |
+| `history_tools/Get-IndexData.ps1` | Downloads the daily index prices from Yahoo Finance again and writes the price files the import scripts read |
+| `history_tools/ImportSPX.mq5`, `ImportSPX_S100.mq5` | MT5 scripts that build the S&P 500 custom symbol (normal spread / doubled spread) |
+| `history_tools/ImportIndices.mq5` | MT5 script that builds the Nasdaq 100, Dow Jones and DAX custom symbols |
+| `history_tools/ReadExnessSpecs.mq5` | MT5 script that reads Exness's trading conditions and measures spreads (it only reads, it never trades) |
 
 **Not stored in git** (see `.gitignore`): the compiled bot (`MyBot.ex5`) and
-the tester reports (`.htm`, `.png`, `.xml`, `.csv`). They are large and can be
-recreated: compile `MyBot.mq5`, then run a test.
+the tester reports (`.htm`, `.png`, `.xml`, `.csv`), and the downloaded index
+prices. They are large and can be recreated: compile `MyBot.mq5`, then run a
+test; for the prices, run `history_tools\Get-IndexData.ps1`.
 
 **To re-run a test:** close MT5, then run
 
@@ -476,10 +481,31 @@ recreated: compile `MyBot.mq5`, then run a test.
 MT5 runs the test, saves the report next to the `.ini` file, and closes.
 
 The long-history IndexDip tests (`spx_history`, `index_history`) are different:
-they ran in the **separate** copy of MT5 that holds the custom index symbols,
-using the command written at the top of each `.ini` file. The scripts that
-built those symbols live in that separate copy, not in this folder, so if it is
-deleted the custom symbols have to be rebuilt before these tests can be re-run.
+they ran in a **separate** copy of MT5 that held the custom index symbols,
+using the command written at the top of each `.ini` file. That copy has since
+been deleted; the tools to rebuild it are in `history_tools/`. **The price data
+is not stored in this folder: the scripts download it again from Yahoo
+Finance.**
+
+To rebuild it:
+
+1. Copy `C:\Program Files\MetaTrader 5` to a new folder, start that copy's
+   `terminal64.exe` with `/portable`, and log in to a demo account there (the
+   Strategy Tester needs an account).
+2. Run `history_tools\Get-IndexData.ps1 -OutFolder "<new folder>\MQL5\Files"`.
+   It downloads the four indices again and writes the price files.
+3. Copy the `.mq5` files from `history_tools` into `<new folder>\MQL5\Scripts`,
+   compile them in that copy's MetaEditor, and run `ImportSPX`,
+   `ImportSPX_S100` and `ImportIndices` on a chart. Use a chart symbol your
+   broker really has: on Exness there is no `EURUSD` (it is `EURUSDm`), and a
+   script started on a chart that can't open never runs.
+4. If the new folder isn't `C:\Users\USER\MT5_Portable_Test`, change the path
+   in the command at the top of each `.ini` file, then run them.
+
+Yahoo can correct old prices or change its download, so a fresh download may
+not match the tested data exactly. (Converting the files that were downloaded
+for these tests with `Get-IndexData.ps1 -UseExisting` gave back exactly the
+prices that were tested.)
 
 No account numbers, passwords or personal details are stored in this folder.
 MT5 keeps your login details in its own files, outside this folder.
