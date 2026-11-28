@@ -7,6 +7,10 @@ written in MQL5 as a learning project.
 > reliably (see [Results](#results)). A backtest only shows what would have
 > happened in the past; it does not predict the future. Keep it on a demo account.
 
+This folder also holds two later bots, **Breakout** and **IndexDip**, which
+share their safety code (`TradeSafety.mqh`). IndexDip's test results are in
+[IndexDip](#indexdip) further down.
+
 ---
 
 ## What it does
@@ -272,6 +276,174 @@ small sample, but it gives no reason to think these settings work.
 
 ---
 
+## IndexDip
+
+IndexDip is a separate bot (`IndexDip.mq5`) for stock market indices such as
+the S&P 500. It looks at **daily** candles and only ever **buys**.
+
+**The idea:** in a market that is going up over the long run, sharp drops of a
+day or two often bounce back within a few days. IndexDip tries to buy those
+short dips and sell soon after the bounce.
+
+- **Buy** when yesterday's close is **above the 200-day average** (the market is
+  in a long-term uptrend) **and** RSI(2) is **below 10** (the last two days fell
+  sharply). RSI is a 0–100 score of how much price rose compared with how much it
+  fell lately; RSI(2) only looks at the last two days, and below 10 means "sharp
+  drop". The averages here are simple averages (SMA) of the last N daily closes.
+- **Sell** (the exit rule) when a day closes **above the 5-day average**.
+- **Stop loss** = 3 × ATR(14) below the entry, sent with the order. There is
+  **no take profit**, because the exit rule closes the trade.
+- It follows the same safety rules as MyBot (demo only, 1% risk, one trade per
+  symbol, 3% daily loss limit, notifications). The one difference is the
+  missing take profit, which [CLAUDE.md](CLAUDE.md) allows when a bot closes its
+  trades by its own exit rule.
+
+The settings (200 / RSI 2 below 10 / 5 / ATR 14 × 3) were fixed **before** any
+test and never changed or tuned.
+
+### Pass rules
+
+Fixed before testing. A test passes only if it:
+
+1. makes a profit,
+2. has a profit factor of **1.2 or higher**,
+3. has **at least 30 trades** (fewer is too small a sample to trust), and
+4. has a biggest drop **under 25%**.
+
+### First test: Exness price history
+
+Exness only has S&P 500 (`US500m`) prices from mid-2023, with big gaps until
+mid-2024, so there was nothing to test before 2023. From 1 January 2023 to
+26 November 2026 IndexDip made **+$462.57** (profit factor 4.45, win rate
+87.5%, biggest drop 1.42%), but from only **24 trades**. That is short of the
+30 needed, so this period **did not pass**, and more history was needed.
+
+### Second test: 23 years of index history
+
+**How it was done**
+
+- Daily prices from **Yahoo Finance** were loaded into a *separate* copy of MT5
+  as "custom symbols" (home-made symbols with your own prices). The live MT5
+  and its charts were never used for this.
+- Each custom symbol got the trading conditions of the matching Exness symbol:
+  contract size, smallest lot, lot step, spread and overnight swap.
+- Test period: from the start of the data (January 2000; MT5 uses the first few
+  months to warm up) to **31 December 2022**. $10,000 start, leverage 1:100,
+  "1 minute OHLC".
+- Each day is one price bar (open, high, low, close). Because IndexDip has no
+  take profit, it doesn't matter whether the day's high or low came first.
+  The tester report shows "history quality 0%"; that is only MT5's label for
+  data with one bar per day, not a sign of wrong prices.
+- **The data was checked** against well-known closing prices: S&P 500 13 of 13,
+  Nasdaq 100 6 of 6, Dow Jones 8 of 8, DAX 7 of 7 matched.
+- **One weakness:** Yahoo's S&P 500 file has no real opening prices before
+  mid-2006 (each "open" is just the day before's close), so overnight jumps
+  are hidden in those years. A separate S&P run on **2007–2022 only** also
+  passed: +$884.28, profit factor 1.42, 123 trades, biggest drop 4.52%. The
+  other three indices have real opening prices almost every day.
+
+**Costs assumed**
+
+| Index | Exness symbol | Money per point, 1 lot | Smallest lot | Spread used | Swap on buys |
+|---|---|---|---|---|---|
+| S&P 500 | US500m | $1 | 0.14 | 0.50 points | −7.40% a year |
+| Nasdaq 100 | USTECm | $1 | 0.05 | 1.12 points | −7.57% a year |
+| Dow Jones | US30m | $1 | 0.05 | 1.0 point | −7.13% a year |
+| DAX | DE30m | €1 (taken as $1.0956) | 0.07 | 0.7 points | −7.72% a year |
+
+- **Spread** (the gap between the buy and sell price, paid on every trade):
+  for the Nasdaq, Dow and DAX this is the median of one week of real Exness
+  prices (16–20 November 2026). For the S&P, Exness publishes no typical figure,
+  so 0.50 was taken from spread-tracking websites; it was later measured at
+  0.40, so 0.50 is slightly cautious. With the S&P spread **doubled to 1.00**,
+  IndexDip still passed: +$1,310.91, profit factor 1.52, 160 trades, biggest
+  drop 4.59%.
+- **Swap** (the overnight fee for holding a trade): Exness's current fee per
+  lot per night, turned into a yearly percentage of the price and charged every
+  night (three times on Fridays, as Exness does). Real fees were lower in the
+  years when interest rates were near zero, so this is probably harsher than
+  reality for those years.
+- **No commission** was added, as on an Exness Standard account, where the
+  cost is in the spread.
+- **DAX:** Exness pays DAX profits in euros, but the test account is in dollars,
+  and MT5 had no euro-to-dollar history for 2000–2022. So one fixed rate was
+  used (1.0956, the rate on 27 November 2026). Because every trade is sized to
+  risk 1% of the balance, the result in percent barely depends on that rate.
+
+**Results, January 2000 – 31 December 2022**
+
+| Index | Profit / loss | Profit factor | Trades | Win rate | Biggest drop | Result |
+|---|---|---|---|---|---|---|
+| S&P 500 | +$1,503.98 | 1.59 | 160 | 68.8% | 4.52% | **PASS** |
+| Nasdaq 100 | +$981.52 | 1.31 | 173 | 63.0% | 3.81% | **PASS** |
+| Dow Jones | +$1,742.28 | 1.59 | 179 | 72.1% | 4.17% | **PASS** |
+| DAX | −$339.23 | 0.89 | 154 | 61.7% | 8.68% | **FAIL** |
+
+*Biggest drop* here is the larger of the balance drop and the equity drop.
+
+**The crash years on their own** (each year tested separately, starting again
+from $10,000)
+
+| Index | 2008 | 2020 | 2022 |
+|---|---|---|---|
+| S&P 500 | $0.00 (0 trades) | −$10.78 (8 trades) | −$82.87 (2 trades) |
+| Nasdaq 100 | −$100.87 (1 trade) | +$72.91 (7 trades) | −$66.69 (2 trades) |
+| Dow Jones | $0.00 (0 trades) | −$123.11 (5 trades) | −$12.46 (4 trades) |
+| DAX | −$101.30 (1 trade) | −$347.16 (9 trades) | +$28.04 (3 trades) |
+
+- **2008:** the 200-day trend rule kept IndexDip almost completely out of the
+  market, because prices stayed below their 200-day average nearly all year.
+  At most one trade per index, losing about 1%.
+- **2020:** on the three US indices it bought in late February, just as the
+  Covid crash began, and was stopped out. After that it stayed out while prices
+  were below their 200-day average. The DAX did worst: 6 of its 9 trades lost.
+- **2022:** it traded in January. Once prices fell below their 200-day average
+  it mostly stopped buying.
+- The biggest drop in any of these years was **4.18%** (DAX, 2020). All the
+  others were 2.52% or less.
+
+**The single worst losing trade on each index**
+
+| Index | Bought | Stopped out | Loss (including swap) |
+|---|---|---|---|
+| S&P 500 | 20 Jun 2018 | 25 Jun 2018 | −$120.21 |
+| Nasdaq 100 | 9 Dec 2014 | 16 Dec 2014 | −$113.10 |
+| Dow Jones | 18 Jun 2018 | 25 Jun 2018 | −$120.17 |
+| DAX | 6 Nov 2007 | 19 Nov 2007 | −$108.67 |
+
+Each one hit its stop loss at the stop price: about 1% of the balance, plus
+a few dollars of swap.
+
+**The bot behaved as designed** in every run: every trade had a stop loss and no
+take profit, the risk was 0.84–1% per trade (lot sizes are rounded *down*, so
+sometimes a little under 1%), every trade ended by the exit rule or at the stop
+loss, and there were no errors.
+
+### Conclusion
+
+- **IndexDip passed on the three US indices and failed on the DAX.**
+- **Three US passes are weaker evidence than they sound.** The S&P 500, Nasdaq
+  100 and Dow Jones rise and fall together most of the time, so they are close
+  to one test, not three. The DAX was the only truly different market, and
+  there it lost money: in 13 of the 21 years it traded. Costs aren't the reason:
+  even with no swap at all it would have made only about $65 in 22 years.
+- **The profit is small.** Over about 22½ years on $10,000 the S&P made about
+  **0.6% a year**, the Nasdaq **0.4%** and the Dow **0.7%**. IndexDip is only in
+  a trade a small part of the time (about 8% of all days on the S&P) and risks
+  1% per trade, so the gains stay small.
+  Overnight swaps eat a large share: on the S&P they cost $549, about a quarter
+  of what the trades made before swaps.
+- **The original two-period rule is still not met.** The Exness 2023–today
+  test had only 24 trades, short of the 30 needed.
+- **Things a backtest can't show:**
+  - The live bot reads Exness's own daily candles, which end at the broker's
+    midnight. The test used the stock exchange's trading day, so live signals
+    can differ.
+  - At the broker's midnight, when IndexDip would act live, the DAX spread is
+    about 5.6 points, eight times the 0.7 used here.
+
+---
+
 ## Files
 
 | File | What it is |
@@ -284,6 +456,12 @@ small sample, but it gives no reason to think these settings work.
 | `gold_test/optimize_XAUUSDm_H1_2024-2025.ini` | Gold: all 96 combinations, 2024–2025 only |
 | `gold_test/XAUUSDm_H1_*_before.ini` / `*_after.ini` | Gold: the four before/after runs in the tables |
 | `backtest_EURUSD_H1.ini` | The very first test, on MetaQuotes data, before the extra features existed. It has no input list, so it uses whatever settings the tester last had. |
+| `Breakout.mq5` | Strategy A: trades 20-day breakouts on daily candles and exits on a 10-day breakout the other way. Tested; it failed the pass rules. |
+| `IndexDip.mq5` | Strategy B: buys short dips in rising stock indices (see [IndexDip](#indexdip)) |
+| `TradeSafety.mqh` | The safety rules that Breakout and IndexDip share |
+| `strategy_tests/*.ini` | Breakout and IndexDip on Exness price history: before 2023, and 2023 to today |
+| `strategy_tests/spx_history/*.ini` | IndexDip on S&P 500 history from 2000 (main run, 2008/2020/2022, 2007–2022 check, double-spread test) |
+| `strategy_tests/index_history/*.ini` | IndexDip on Nasdaq 100, Dow Jones and DAX history from 2000 |
 
 **Not stored in git** (see `.gitignore`): the compiled bot (`MyBot.ex5`) and
 the tester reports (`.htm`, `.png`, `.xml`, `.csv`). They are large and can be
@@ -296,6 +474,12 @@ recreated: compile `MyBot.mq5`, then run a test.
 ```
 
 MT5 runs the test, saves the report next to the `.ini` file, and closes.
+
+The long-history IndexDip tests (`spx_history`, `index_history`) are different:
+they ran in the **separate** copy of MT5 that holds the custom index symbols,
+using the command written at the top of each `.ini` file. The scripts that
+built those symbols live in that separate copy, not in this folder, so if it is
+deleted the custom symbols have to be rebuilt before these tests can be re-run.
 
 No account numbers, passwords or personal details are stored in this folder.
 MT5 keeps your login details in its own files, outside this folder.
