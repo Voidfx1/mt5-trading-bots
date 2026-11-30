@@ -20,7 +20,8 @@
 //    This bot never moves the stop loss.
 // 5. The safety rules come from TradeSafety.mqh: demo only, 1% risk per
 //    trade, one trade per symbol, 3% daily loss limit for the whole account,
-//    messages to the Experts log and your phone.
+//    messages to the Experts log and your phone, including a "CLOSED"
+//    message for every trade that closes (result and why it closed).
 // 6. MARKETS: leave "Markets" empty to trade only the chart's symbol (one
 //    chart per market, like MyBot). Or list several symbols separated by
 //    commas to trade them all from ONE chart; that's how all six markets
@@ -30,7 +31,7 @@
 // closed, so the day being judged is never compared with itself.
 //+------------------------------------------------------------------+
 #property copyright   "MyBot"
-#property version     "1.00"
+#property version     "1.01"
 #property description "Strategy A: daily breakout. Enter on a 20-day high/low close, exit on a 10-day low/high close."
 #property description "Stop loss 2 x ATR(20). No take profit (exit rule). DEMO only unless AllowLiveTrading = true."
 
@@ -120,6 +121,7 @@ int OnInit()
       pendingDay[i]     = 0;
       nextRetry[i]      = 0;
       list += (i > 0 ? ", " : "") + markets[i];
+      CloseReportWatch(markets[i]);         // report this bot's trades on this market when they close
    }
 
    // A timer as well as price ticks, so markets are checked even when the
@@ -130,6 +132,9 @@ int OnInit()
                BOT_NAME, list, safetyAccountChecked ? AccountTypeText() : "not checked yet (waiting for connection)",
                EntryDays, ExitDays, StopATRMultiplier, ATRPeriod, RiskPercent,
                DailyLossLimitPercent > 0.0 ? DoubleToString(DailyLossLimitPercent, 2) + "%" : "off");
+
+   // Report any of this bot's trades that closed while it was off.
+   ReportClosedTrades();
    return INIT_SUCCEEDED;
 }
 
@@ -146,6 +151,15 @@ void OnDeinit(const int reason)
 
 void OnTick()  { ProcessAllMarkets(); }
 void OnTimer() { ProcessAllMarkets(); }
+
+//+------------------------------------------------------------------+
+//| Runs every time something happens to a trade or order on the     |
+//| account. Used to report this bot's trades closing.               |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
+{
+   ReportClosedTrades();
+}
 
 //+------------------------------------------------------------------+
 //| Reads the Markets input into the markets[] list.                 |
@@ -208,6 +222,7 @@ void ProcessAllMarkets()
 {
    if(!SafetyAccountReady())
       return;                               // not connected yet, or not allowed to trade
+   ReportClosedTradesOncePerMinute();       // safety net in case a close was missed while MT5 was offline
    for(int i = 0; i < ArraySize(markets); i++)
       ProcessMarket(i);
 }

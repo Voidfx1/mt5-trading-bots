@@ -1,16 +1,19 @@
 //+------------------------------------------------------------------+
 //|                                                  TradeSafety.mqh |
-//|        Safety code shared by Breakout.mq5 and IndexDip.mq5.      |
+//|  Safety code shared by Breakout, IndexDip and PlanTrader (.mq5), |
+//|  plus the closed-trade report that MyBot uses too.               |
 //+------------------------------------------------------------------+
 //
 // WHAT THIS FILE IS
 // -----------------
-// Both newer bots follow the same safety rules as MyBot (see CLAUDE.md).
+// The newer bots follow the same safety rules as MyBot (see CLAUDE.md).
 // Instead of copying the same code into each bot, it lives here once, and
 // each bot "includes" it: the line #include "TradeSafety.mqh" pastes this
 // whole file into the bot when it is compiled.
 //
-// It contains:
+// It has two parts.
+//
+// PART 1 (Breakout, IndexDip and PlanTrader):
 //   - the safety settings (inputs) every bot shares,
 //   - the demo-only check,
 //   - the 3% daily loss limit (counts the WHOLE account),
@@ -22,9 +25,27 @@
 //   - closing a trade by the bot's own exit rule,
 //   - messages to the Experts log and to your phone.
 //
+// PART 2 (every bot, MyBot too):
+//   - the CLOSED report: one message whenever one of the bot's own trades
+//     closes, saying how it went and why it closed.
+//
+// MyBot is older and has its own copy of everything in part 1. So before
+// its #include line it writes  #define TRADESAFETY_CLOSE_REPORT_ONLY,
+// which tells the compiler to skip part 1 and only take part 2.
+// (#ifndef ... #endif below means "only use this code if that name has NOT
+// been defined".)
+//
 // Every function takes the symbol as a parameter, so one bot can look after
 // several symbols at once (Breakout can trade a list of markets).
 //+------------------------------------------------------------------+
+
+#ifndef TRADESAFETY_CLOSE_REPORT_ONLY
+
+//==================================================================
+//==================================================================
+//  PART 1: THE SHARED SAFETY CODE (not used by MyBot)
+//==================================================================
+//==================================================================
 
 // CTrade is a helper from MetaTrader's standard library.
 // It handles the fiddly details of sending buy and sell orders.
@@ -69,6 +90,7 @@ int SafetyInit(const string botName, const ulong magic)
 {
    safetyBotName = botName;
    safetyMagic   = magic;
+   CloseReportInit(botName, magic);         // the closed-trade report (part 2) uses the same name and ID
 
    if(RiskPercent <= 0.0 || RiskPercent > 100.0)
    {
@@ -298,8 +320,8 @@ ulong FindOwnPosition(const string symbol)
 //| see them with F3) that every bot can read: 0 = free, otherwise   |
 //| the time a bot took it. GlobalVariableSetOnCondition changes it  |
 //| in one single step, so two bots can never both take it.          |
-//| It has the same name as MyBot's lock, so MyBot, Breakout and     |
-//| IndexDip all respect each other on the same symbol.              |
+//| It has the same name as MyBot's lock, so MyBot, Breakout,        |
+//| IndexDip and PlanTrader all respect each other on the same symbol.|
 //+------------------------------------------------------------------+
 string SymbolLockName(const string symbol)
 {
@@ -530,16 +552,16 @@ TRADE_ATTEMPT OpenTradeWhileLocked(const string symbol, const ENUM_ORDER_TYPE or
 //| Returns true when the trade is closed (or was already gone);     |
 //| false if it couldn't be closed right now (the caller tries again |
 //| later, for example when the market was closed).                  |
+//| The "CLOSED" message itself comes from the closed-trade report   |
+//| (part 2), which gets told the exit reason first.                 |
 //+------------------------------------------------------------------+
 bool CloseOwnTrade(const string symbol, const ulong ticket, const string exitReason)
 {
    if(!PositionSelectByTicket(ticket))
       return true;                          // already gone (for example its stop loss was hit)
 
-   string side     = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
-   double volume   = PositionGetDouble(POSITION_VOLUME);
-   double estimate = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-   int    digits   = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   string side       = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+   ulong  positionId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
 
    if(!AlgoTradingAllowed())
    {
@@ -548,11 +570,16 @@ bool CloseOwnTrade(const string symbol, const ulong ticket, const string exitRea
       return false;
    }
 
+   // Tell the closed-trade report WHY, before closing, so its message can
+   // say "exit rule (...)" however quickly MT5 reports the close.
+   RememberExitReason(positionId, exitReason);
+
    safetyTrade.SetTypeFillingBySymbol(symbol);
    bool sent   = safetyTrade.PositionClose(ticket);
    uint result = safetyTrade.ResultRetcode();
    if(!sent || (result != TRADE_RETCODE_DONE && result != TRADE_RETCODE_DONE_PARTIAL && result != TRADE_RETCODE_PLACED))
    {
+      TakeExitReason(positionId);           // it didn't close, so forget the reason again
       Print(safetyBotName, ": could not close the ", side, " trade on ", symbol, " (",
             safetyTrade.ResultRetcodeDescription(), "). Will try again in ", RetrySeconds, " seconds.");
       return false;
@@ -563,19 +590,10 @@ bool CloseOwnTrade(const string symbol, const ulong ticket, const string exitRea
    for(int i = 0; i < 30 && PositionSelectByTicket(ticket); i++)
       Sleep(100);
 
-   // The real result, from the closing deal if MT5 has it, otherwise the
-   // profit/loss the trade showed just before closing.
-   double money = estimate;
-   ulong  deal  = safetyTrade.ResultDeal();
-   if(deal > 0 && HistoryDealSelect(deal))
-      money = HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_SWAP) +
-              HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE);
-
-   double closedAt = safetyTrade.ResultPrice();
-   Report(StringFormat("%s: CLOSED %s %s lots on %s at %s by the exit rule (%s). Result about %+.2f %s.",
-                       safetyBotName, side, LotsToString(symbol, volume), symbol,
-                       (closedAt > 0.0) ? DoubleToString(closedAt, digits) : "market price",
-                       exitReason, money, AccountInfoString(ACCOUNT_CURRENCY)));
+   // Send the CLOSED message now (entry, close, result, why). If MT5 hasn't
+   // put the closing deal in its history yet, the next trade event or the
+   // once-a-minute check sends it instead.
+   ReportClosedTrades();
    return true;
 }
 
@@ -722,5 +740,483 @@ int LotDigits(const double lotStep)
 string LotsToString(const string symbol, const double lots)
 {
    return DoubleToString(lots, LotDigits(SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP)));
+}
+
+#endif // TRADESAFETY_CLOSE_REPORT_ONLY: the end of part 1
+
+
+//==================================================================
+//==================================================================
+//  PART 2: THE CLOSED-TRADE REPORT (every bot, MyBot too)
+//==================================================================
+//==================================================================
+//
+// WHAT IT DOES
+// When one of the bot's OWN trades closes, whatever closed it, the bot
+// writes ONE line in the Experts log and (if switched on) sends it to your
+// phone. For example:
+//
+//   MyBot: CLOSED SELL 0.05 lots on EURUSDm | entry 1.09397 | close 1.09033 |
+//          +18.20 USD (+0.60% of balance) | why: take profit
+//
+// "why" is one of:
+//   take profit      - price reached the take profit.
+//   stop loss        - price reached the stop loss the trade opened with.
+//   break-even stop  - price reached a stop loss that had been MOVED to the
+//                      entry price or better (it shows the old and new stop).
+//   exit rule (...)  - the bot closed it by its own exit rule, and why.
+//   closed by hand   - you closed it (in MT5, the phone app or the website).
+//   A few rarer ones: stop out (the broker closed it because the account
+//   ran short of margin), closed by another bot or script.
+//
+// The money is the trade's real result with its costs (swap, commission,
+// fees). The % compares it with the balance just before the trade closed.
+//
+// HOW A BOT USES IT (every bot already does this):
+//   1. OnInit: CloseReportInit(name, magic). (SafetyInit in part 1 does it.)
+//   2. OnInit: CloseReportWatch(symbol) for each symbol the bot looks after,
+//      then ReportClosedTrades() once, to catch up on trades that closed
+//      while the bot was off.
+//   3. OnTradeTransaction (MT5 calls it whenever something happens to a
+//      trade): ReportClosedTrades().
+//   4. OnTick / OnTimer: ReportClosedTradesOncePerMinute(), a safety net in
+//      case MT5 wasn't connected at the moment a trade closed.
+//
+// HOW IT FINDS CLOSED TRADES
+// A "deal" is one buy or sell the broker carried out. Every trade has at
+// least two: the deal that OPENED it and the deal that CLOSED it.
+// ReportClosedTrades() looks through the last 7 days of the account's
+// deals for closing deals on the bot's symbols. A closing deal belongs to
+// this bot if the deal that opened the same trade carries the bot's ID
+// number (its "magic number").
+//
+// NEVER TWICE
+// Several copies of a bot can run at once (MyBot on four charts, say), and
+// every copy hears about every trade. So for each symbol MT5 keeps a shared
+// note (a "global variable of the terminal": see them with F3) holding the
+// ticket number of the last close reported. Ticket numbers only ever go up.
+// A copy may only report a close if it raises the note to that close's
+// ticket number, and that change happens in one single step, so only ONE
+// copy can ever win. The note is kept when MT5 closes, so a bot that
+// starts again knows which closes were already reported.
+//
+// MYBOT
+// MyBot only takes this part (see the top of this file). It has its own
+// Report() and LotDigits(), which work just like the ones in part 1, and
+// this part uses whichever one the bot has.
+//+------------------------------------------------------------------+
+
+string   closeBotName   = "";               // "MyBot", "Breakout", ... used in the message
+ulong    closeMagic     = 0;                // the bot's ID number
+string   closeSymbols[];                    // the symbols this bot looks after
+ulong    closeLastSeen[];                   // for each of those symbols: the newest closing deal this copy has already dealt with
+datetime closeNextCheck = 0;                // when the once-a-minute safety net may look again
+
+// Exit-rule reasons, kept from the moment the bot closes a trade until the
+// close is reported. Entry number i in both lists belongs together.
+ulong    closeExitIds[];                    // the trade's ID number ("position ID")
+string   closeExitTexts[];                  // why the exit rule closed it
+
+//+------------------------------------------------------------------+
+//| Call once from OnInit (SafetyInit does it for the bots that use  |
+//| part 1). botName goes in the message; magic is the bot's ID.     |
+//+------------------------------------------------------------------+
+void CloseReportInit(const string botName, const ulong magic)
+{
+   closeBotName   = botName;
+   closeMagic     = magic;
+   closeNextCheck = 0;
+   // MT5 keeps a bot's variables when only its settings or the chart's
+   // timeframe change, so the lists are emptied here on purpose.
+   ArrayResize(closeSymbols, 0);
+   ArrayResize(closeLastSeen, 0);
+   ArrayResize(closeExitIds, 0);
+   ArrayResize(closeExitTexts, 0);
+}
+
+//+------------------------------------------------------------------+
+//| Adds a symbol whose closed trades this bot reports. Call it in   |
+//| OnInit for every symbol the bot looks after.                     |
+//+------------------------------------------------------------------+
+void CloseReportWatch(const string symbol)
+{
+   if(CloseSymbolIndex(symbol) >= 0)
+      return;                               // already on the list
+
+   // Where to start looking. Normally right after the last close reported
+   // on this symbol (the shared note), so trades that closed while the bot
+   // was off are reported now. The very first time there is no note yet:
+   // start from the newest deal in the history, so old trades are left out.
+   // (A backtest always starts fresh and never uses the note.)
+   bool   tester = (MQLInfoInteger(MQL_TESTER) != 0);
+   string note   = CloseNoteName(symbol);
+   ulong  start  = 0;
+   if(!tester && GlobalVariableCheck(note))
+      start = (ulong)GlobalVariableGet(note);
+   else
+   {
+      start = NewestDealTicket();
+      if(!tester)
+         GlobalVariableSet(note, (double)start);
+   }
+
+   int k = ArraySize(closeSymbols);
+   ArrayResize(closeSymbols, k + 1);
+   ArrayResize(closeLastSeen, k + 1);
+   closeSymbols[k]  = symbol;
+   closeLastSeen[k] = start;
+}
+
+//+------------------------------------------------------------------+
+//| Looks for this bot's trades that closed since the last look and  |
+//| reports each one (oldest first). Safe to call as often as you    |
+//| like: a close is only ever reported once.                        |
+//+------------------------------------------------------------------+
+void ReportClosedTrades()
+{
+   if(closeBotName == "" || ArraySize(closeSymbols) == 0)
+      return;                               // not set up (yet)
+
+   // --- 1. Collect the new closing deals on our symbols ---------------
+   // They are only collected here and reported in step 2, because each
+   // report looks up more history, which would replace this list.
+   datetime now  = TimeTradeServer();
+   datetime from = (now > 7 * 86400) ? now - 7 * 86400 : 0;
+   if(!HistorySelect(from, now + 86400))
+      return;
+
+   ulong deals[];
+   int   total = HistoryDealsTotal();
+   for(int i = 0; i < total; i++)
+   {
+      ulong deal = HistoryDealGetTicket(i);
+      if(deal == 0)
+         continue;
+      int s = CloseSymbolIndex(HistoryDealGetString(deal, DEAL_SYMBOL));
+      if(s < 0 || deal <= closeLastSeen[s])
+         continue;                          // not one of our symbols, or already dealt with
+      ENUM_DEAL_ENTRY entry = (ENUM_DEAL_ENTRY)HistoryDealGetInteger(deal, DEAL_ENTRY);
+      if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_OUT_BY)
+         continue;                          // not a closing deal
+      int n = ArraySize(deals);
+      ArrayResize(deals, n + 1);
+      deals[n] = deal;
+   }
+
+   int found = ArraySize(deals);
+   if(found == 0)
+      return;
+   ArraySort(deals);                        // smallest ticket = oldest first (several can close in the same second)
+
+   // Read each deal's trade ID and symbol while this list is still selected.
+   ulong positions[];
+   int   symbolIndex[];
+   ArrayResize(positions, found);
+   ArrayResize(symbolIndex, found);
+   for(int j = 0; j < found; j++)
+   {
+      positions[j]   = (ulong)HistoryDealGetInteger(deals[j], DEAL_POSITION_ID);
+      symbolIndex[j] = CloseSymbolIndex(HistoryDealGetString(deals[j], DEAL_SYMBOL));
+   }
+
+   // --- 2. Report them -----------------------------------------------
+   for(int j = 0; j < found; j++)
+   {
+      if(!ReportOneClose(deals[j], positions[j]))
+         return;                            // its history isn't ready yet: try again next time, from this one
+      if(deals[j] > closeLastSeen[symbolIndex[j]])
+         closeLastSeen[symbolIndex[j]] = deals[j];
+   }
+}
+
+//+------------------------------------------------------------------+
+//| The safety net: ReportClosedTrades(), at most once a minute.     |
+//| Call it from OnTick / OnTimer.                                   |
+//+------------------------------------------------------------------+
+void ReportClosedTradesOncePerMinute()
+{
+   if(MQLInfoInteger(MQL_TESTER))
+      return;                               // in a backtest OnTradeTransaction never misses a close
+   if(TimeLocal() < closeNextCheck)
+      return;
+   closeNextCheck = TimeLocal() + 60;
+   ReportClosedTrades();
+}
+
+//+------------------------------------------------------------------+
+//| Reports ONE closing deal, if it belongs to this bot and no other |
+//| copy has reported it yet. Returns false only if the history      |
+//| isn't ready yet (then it is tried again later).                  |
+//+------------------------------------------------------------------+
+bool ReportOneClose(const ulong closeDeal, const ulong positionId)
+{
+   // Select every deal and order of this one trade.
+   if(!HistorySelectByPosition(positionId))
+      return false;
+
+   // --- Read the opening deal(s) and this closing deal ----------------
+   bool   haveOpen   = false, haveClose = false;
+   bool   isBuy      = true;
+   ulong  openMagic  = 0, openOrder = 0;
+   double openLots   = 0.0, openValue = 0.0, openCosts = 0.0, firstStop = 0.0;
+   string symbol     = "";
+   double closeLots  = 0.0, closePrice = 0.0, closeMoney = 0.0, stopAtClose = 0.0;
+   datetime closeTime = 0;
+   ENUM_DEAL_REASON reason = DEAL_REASON_CLIENT;
+
+   for(int i = 0; i < HistoryDealsTotal(); i++)
+   {
+      ulong deal = HistoryDealGetTicket(i);
+      if(deal == 0)
+         continue;
+      ENUM_DEAL_ENTRY entry = (ENUM_DEAL_ENTRY)HistoryDealGetInteger(deal, DEAL_ENTRY);
+      if(entry == DEAL_ENTRY_IN)
+      {
+         double lots = HistoryDealGetDouble(deal, DEAL_VOLUME);
+         if(!haveOpen)
+         {
+            // The first opening deal says who opened the trade, which way,
+            // and with which stop loss.
+            isBuy     = (HistoryDealGetInteger(deal, DEAL_TYPE) == DEAL_TYPE_BUY);
+            openMagic = (ulong)HistoryDealGetInteger(deal, DEAL_MAGIC);
+            openOrder = (ulong)HistoryDealGetInteger(deal, DEAL_ORDER);
+            firstStop = HistoryDealGetDouble(deal, DEAL_SL);
+            haveOpen  = true;
+         }
+         openLots  += lots;
+         openValue += HistoryDealGetDouble(deal, DEAL_PRICE) * lots;
+         openCosts += HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE);
+      }
+      else if(deal == closeDeal)
+      {
+         haveClose   = true;
+         symbol      = HistoryDealGetString(deal, DEAL_SYMBOL);
+         closeLots   = HistoryDealGetDouble(deal, DEAL_VOLUME);
+         closePrice  = HistoryDealGetDouble(deal, DEAL_PRICE);
+         closeMoney  = HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_SWAP) +
+                       HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE);
+         stopAtClose = HistoryDealGetDouble(deal, DEAL_SL);   // the stop loss the trade had when it closed
+         closeTime   = (datetime)HistoryDealGetInteger(deal, DEAL_TIME);
+         reason      = (ENUM_DEAL_REASON)HistoryDealGetInteger(deal, DEAL_REASON);
+      }
+   }
+   if(!haveClose)
+      return false;                         // MT5 is still updating its history: try again later
+   if(!haveOpen || openLots <= 0.0)
+      return true;                          // can't tell who opened it, so it can't be ours to report
+   if(openMagic != closeMagic)
+      return true;                          // opened by hand or by another bot: not ours
+
+   // Backup for the stop loss the trade opened with: the opening order's.
+   if(firstStop <= 0.0 && openOrder > 0)
+      firstStop = HistoryOrderGetDouble(openOrder, ORDER_SL);
+
+   // --- Only one copy of the bot may report it ------------------------
+   if(!ClaimClose(symbol, closeDeal))
+      return true;                          // another copy has already reported this close
+
+   // --- Work out the numbers and send the message ---------------------
+   int    digits   = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double entry    = openValue / openLots;  // the entry price (an average, in case it filled in pieces)
+   // The closing deal's result, plus its share of any cost paid when the
+   // trade opened (all of it, unless only part of the trade closed here).
+   double money    = closeMoney + openCosts * (closeLots / openLots);
+   string why      = CloseReasonText(reason, positionId, isBuy, entry, firstStop, stopAtClose, closePrice, symbol);
+   double before   = BalanceBeforeDeal(closeDeal, money);
+   double percent  = (before > 0.0) ? money / before * 100.0 : 0.0;
+   string lotsText = DoubleToString(closeLots, LotDigits(SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP)));
+
+   // If the trade closed a while ago (MT5 or the bot was off), say when.
+   string late = "";
+   if(TimeTradeServer() - closeTime > 120)
+      late = " | closed " + TimeToString(closeTime, TIME_DATE | TIME_MINUTES) + " server time (reported late)";
+
+   Report(StringFormat("%s: CLOSED %s %s lots on %s | entry %s | close %s | %+.2f %s (%+.2f%% of balance) | why: %s%s",
+                       closeBotName, isBuy ? "BUY" : "SELL", lotsText, symbol,
+                       DoubleToString(entry, digits), DoubleToString(closePrice, digits),
+                       money, AccountInfoString(ACCOUNT_CURRENCY), percent, why, late));
+   return true;
+}
+
+//+------------------------------------------------------------------+
+//| The "why" part of the message.                                   |
+//|   firstStop   = the stop loss the trade opened with              |
+//|   stopAtClose = the stop loss it had when it closed              |
+//+------------------------------------------------------------------+
+string CloseReasonText(const ENUM_DEAL_REASON reason, const ulong positionId, const bool isBuy, const double entry,
+                       const double firstStop, const double stopAtClose, const double closePrice, const string symbol)
+{
+   int    digits   = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double half     = SymbolInfoDouble(symbol, SYMBOL_POINT) / 2.0;   // ignore differences smaller than half a point
+   string exitText = TakeExitReason(positionId);                     // empty unless our exit rule closed it
+
+   switch(reason)
+   {
+      case DEAL_REASON_TP:
+         return "take profit";
+
+      case DEAL_REASON_SL:
+      {
+         // Had the stop loss been moved since the trade opened?
+         bool moved = (firstStop > 0.0 && stopAtClose > 0.0 && MathAbs(stopAtClose - firstStop) > half);
+         if(moved)
+         {
+            // Moved to the entry price or better = the trade could no longer lose: a break-even stop.
+            bool protectsEntry = isBuy ? (stopAtClose >= entry - half) : (stopAtClose <= entry + half);
+            return StringFormat("%s (stop loss moved from %s to %s)",
+                                protectsEntry ? "break-even stop" : "stop loss",
+                                DoubleToString(firstStop, digits), DoubleToString(stopAtClose, digits));
+         }
+         // If MT5 didn't record the stop loss at the close, the close price
+         // tells us: a stop that closed at the entry or better had been moved.
+         if(stopAtClose <= 0.0 && (isBuy ? closePrice >= entry - half : closePrice <= entry + half))
+            return "break-even stop";
+         return "stop loss";
+      }
+
+      case DEAL_REASON_EXPERT:
+         return (exitText != "") ? "exit rule (" + exitText + ")" : "closed by a bot or script";
+      case DEAL_REASON_SO:
+         return "stop out (the broker closed it because the account ran short of margin)";
+      case DEAL_REASON_CLIENT:
+         return "closed by hand in MT5";
+      case DEAL_REASON_MOBILE:
+         return "closed by hand in the phone app";
+      case DEAL_REASON_WEB:
+         return "closed by hand on the MT5 website";
+      default:
+         break;
+   }
+   return "closed by the broker (" + EnumToString(reason) + ")";
+}
+
+//+------------------------------------------------------------------+
+//| The account balance just before this closing deal: the sum of    |
+//| every deal before it (deposits, and the results and costs of all |
+//| earlier trades). Credit from the broker is not part of the       |
+//| balance, so it is left out.                                      |
+//+------------------------------------------------------------------+
+double BalanceBeforeDeal(const ulong closeDeal, const double money)
+{
+   double before = 0.0;
+   if(HistorySelect(0, TimeTradeServer() + 86400))
+   {
+      for(int i = 0; i < HistoryDealsTotal(); i++)
+      {
+         ulong deal = HistoryDealGetTicket(i);
+         if(deal == 0 || deal >= closeDeal)
+            continue;
+         if(HistoryDealGetInteger(deal, DEAL_TYPE) == DEAL_TYPE_CREDIT)
+            continue;
+         before += HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_SWAP) +
+                   HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE);
+      }
+   }
+   // Backup plan if the history doesn't add up: today's balance minus this trade's result.
+   if(before <= 0.0)
+      before = AccountInfoDouble(ACCOUNT_BALANCE) - money;
+   return before;
+}
+
+//+------------------------------------------------------------------+
+//| Tries to become THE copy that reports this close: raises the     |
+//| symbol's shared note to the deal's ticket number in one single   |
+//| step. Returns false if another copy already did.                 |
+//+------------------------------------------------------------------+
+bool ClaimClose(const string symbol, const ulong deal)
+{
+   if(MQLInfoInteger(MQL_TESTER))
+      return true;                          // a backtest runs only one copy: nothing to share
+
+   string note = CloseNoteName(symbol);
+   for(int attempt = 0; attempt < 100; attempt++)
+   {
+      if(!GlobalVariableCheck(note))
+         GlobalVariableSet(note, 0.0);      // the note was deleted (for example with F3): make it again
+      double last = GlobalVariableGet(note);
+      if(last >= (double)deal)
+         return false;                      // already reported by another copy
+      if(GlobalVariableSetOnCondition(note, (double)deal, last))
+      {
+         GlobalVariablesFlush();            // save the note to disk now, in case MT5 closes unexpectedly
+         return true;
+      }
+      // Another copy changed the note at the same moment: read it again.
+   }
+   return false;
+}
+
+//+------------------------------------------------------------------+
+//| The shared note's name, for example                              |
+//| "MyBot.closed.20261123.EURUSDm" (MT5 allows at most 63 letters). |
+//+------------------------------------------------------------------+
+string CloseNoteName(const string symbol)
+{
+   return StringSubstr("MyBot.closed." + IntegerToString((long)closeMagic) + "." + symbol, 0, 63);
+}
+
+//+------------------------------------------------------------------+
+//| Ticket number of the newest deal in the account's history.       |
+//+------------------------------------------------------------------+
+ulong NewestDealTicket()
+{
+   ulong newest = 0;
+   if(HistorySelect(0, TimeTradeServer() + 86400))
+   {
+      for(int i = 0; i < HistoryDealsTotal(); i++)
+      {
+         ulong deal = HistoryDealGetTicket(i);
+         if(deal > newest)
+            newest = deal;
+      }
+   }
+   return newest;
+}
+
+//+------------------------------------------------------------------+
+//| Where a symbol is in closeSymbols[], or -1 if it isn't there.    |
+//+------------------------------------------------------------------+
+int CloseSymbolIndex(const string symbol)
+{
+   for(int i = 0; i < ArraySize(closeSymbols); i++)
+      if(closeSymbols[i] == symbol)
+         return i;
+   return -1;
+}
+
+//+------------------------------------------------------------------+
+//| Remembers why the exit rule is closing a trade (positionId = the |
+//| trade's ID number), for the CLOSED message.                      |
+//+------------------------------------------------------------------+
+void RememberExitReason(const ulong positionId, const string reason)
+{
+   TakeExitReason(positionId);              // forget any older reason for the same trade
+   int k = ArraySize(closeExitIds);
+   ArrayResize(closeExitIds, k + 1);
+   ArrayResize(closeExitTexts, k + 1);
+   closeExitIds[k]   = positionId;
+   closeExitTexts[k] = reason;
+}
+
+//+------------------------------------------------------------------+
+//| Gives back (and forgets) the exit reason remembered for a trade, |
+//| or "" if there is none.                                          |
+//+------------------------------------------------------------------+
+string TakeExitReason(const ulong positionId)
+{
+   int count = ArraySize(closeExitIds);
+   for(int i = 0; i < count; i++)
+   {
+      if(closeExitIds[i] != positionId)
+         continue;
+      string reason = closeExitTexts[i];
+      // Move the last entry into this place, then shorten the lists by one.
+      closeExitIds[i]   = closeExitIds[count - 1];
+      closeExitTexts[i] = closeExitTexts[count - 1];
+      ArrayResize(closeExitIds, count - 1);
+      ArrayResize(closeExitTexts, count - 1);
+      return reason;
+   }
+   return "";
 }
 //+------------------------------------------------------------------+

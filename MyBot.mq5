@@ -34,9 +34,13 @@
 //      - Trailing stop: once the trade is well in profit, the stop loss
 //        follows price at a distance, locking in more profit as price moves.
 //    The stop loss is only ever moved in the trade's favour, never away.
-// 6. Every trade opened and every signal skipped is printed in the
-//    Experts log, and (if EnablePushNotifications is true) also sent as a
-//    push notification to the MetaTrader 5 app on your phone.
+// 6. Every trade opened, every trade closed and every signal skipped is
+//    printed in the Experts log, and (if EnablePushNotifications is true)
+//    also sent as a push notification to the MetaTrader 5 app on your
+//    phone. The "CLOSED" message says how the trade went (entry, close,
+//    result in money and % of balance) and why it closed (take profit,
+//    stop loss, break-even stop...). That part lives in TradeSafety.mqh,
+//    shared with the other bots.
 // 7. If a signal comes while the broker says the market is closed (for
 //    example in the first minutes after the weekend), the bot doesn't throw
 //    the signal away. It says it is WAITING and tries again every
@@ -76,13 +80,21 @@
 //   favour by the same distance as your stop loss.
 //+------------------------------------------------------------------+
 #property copyright   "MyBot"
-#property version     "1.21"
+#property version     "1.22"
 #property description "20/50 EMA crossover bot. One trade per symbol, fixed % risk, SL and TP on every trade."
 #property description "Refuses to trade a real-money account unless AllowLiveTrading = true."
 
 // CTrade is a helper from MetaTrader's standard library.
 // It handles the fiddly details of sending buy and sell orders.
 #include <Trade\Trade.mqh>
+
+// The closed-trade report (one message whenever one of MyBot's trades
+// closes) is shared with the other bots, in TradeSafety.mqh. MyBot has its
+// own copy of the rest of that file's safety code, so the #define line asks
+// for ONLY the closed-trade report part. That part uses MyBot's own
+// Report() and LotDigits() functions further down this file.
+#define TRADESAFETY_CLOSE_REPORT_ONLY
+#include "TradeSafety.mqh"
 
 //==================================================================
 // INPUTS
@@ -124,7 +136,7 @@ input double TrailingATRMultiplier = 0;   // Trailing stop: keep SL this many AT
 input double TrailingStartR   = 1.0;      // Trailing starts once profit reaches this many R
 
 input group "Notifications"
-input bool   EnablePushNotifications = true; // Send a phone notification for every trade opened / signal skipped
+input bool   EnablePushNotifications = true; // Send a phone notification for every trade opened / closed and signal skipped
 
 input group "When the market is closed"
 input int    RetrySeconds     = 60;       // If the market is closed when a signal comes, try again every this many seconds
@@ -337,6 +349,14 @@ int OnInit()
          " | break-even ", (BreakevenAtR > 0.0 ? "at " + DoubleToString(BreakevenAtR, 2) + "R" : "off"),
          " | trailing stop ", (TrailingATRMultiplier > 0.0 ? DoubleToString(TrailingATRMultiplier, 2) + " x ATR" : "off"),
          " | daily loss limit ", (DailyLossLimitPercent > 0.0 ? DoubleToString(DailyLossLimitPercent, 2) + "%" : "off"), ".");
+
+   // --- 7. Report closed trades -----------------------------------
+   // From now on, whenever one of MyBot's trades on this symbol closes,
+   // MyBot sends one "CLOSED" message about it (see TradeSafety.mqh).
+   // The first look also reports any trade that closed while MyBot was off.
+   CloseReportInit("MyBot", MagicNumber);
+   CloseReportWatch(_Symbol);
+   ReportClosedTrades();
    return INIT_SUCCEEDED;
 }
 
@@ -373,6 +393,12 @@ void OnTick()
       }
       Print("MyBot: connected. Account: ", AccountTypeText(), ". Now watching for signals.");
    }
+
+   // --- 0b. Safety net for the closed-trade report -----------------
+   // Closed trades are normally reported the moment they close (see
+   // OnTradeTransaction below). Once a minute MyBot also looks, in case
+   // MT5 wasn't connected at that moment.
+   ReportClosedTradesOncePerMinute();
 
    // --- 1. Which candle are we on? ----------------------------------
    datetime currentBarTime = iTime(_Symbol, _Period, 0);
@@ -452,6 +478,16 @@ void OnTick()
    }
 
    HandleSignal(orderType, atr[0], currentBarTime);
+}
+
+//+------------------------------------------------------------------+
+//| OnTradeTransaction runs every time something happens to a trade  |
+//| or order on the account (opened, changed, closed...), whoever    |
+//| did it. MyBot only uses it to report its own trades closing.     |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
+{
+   ReportClosedTrades();
 }
 
 //+------------------------------------------------------------------+

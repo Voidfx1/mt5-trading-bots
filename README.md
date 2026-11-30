@@ -7,9 +7,10 @@ written in MQL5 as a learning project.
 > reliably (see [Results](#results)). A backtest only shows what would have
 > happened in the past; it does not predict the future. Keep it on a demo account.
 
-This folder also holds two later bots, **Breakout** and **IndexDip**, which
-share their safety code (`TradeSafety.mqh`). IndexDip's test results are in
-[IndexDip](#indexdip) further down.
+This folder also holds three later bots, **Breakout**, **IndexDip** and
+**PlanTrader**, which share their safety code (`TradeSafety.mqh`). IndexDip's
+test results are in [IndexDip](#indexdip) further down. PlanTrader carries out
+a trade plan you type in yourself; see [PlanTrader](#plantrader).
 
 ---
 
@@ -49,9 +50,10 @@ share their safety code (`TradeSafety.mqh`). IndexDip's test results are in
 7. **Market closed?** If a signal comes while the broker says the market is
    closed (for example just after the weekend), it says it is WAITING and tries
    again every 60 seconds until that candle ends.
-8. **Tells you what it's doing.** Every trade opened, signal skipped, signal
-   waiting and stop loss moved to break-even is written in the MT5 **Experts** tab
-   and, if switched on, sent as a push notification to the MetaTrader 5 phone app.
+8. **Tells you what it's doing.** Every trade opened, trade closed, signal
+   skipped, signal waiting and stop loss moved to break-even is written in the
+   MT5 **Experts** tab and, if switched on, sent as a push notification to the
+   MetaTrader 5 phone app. See [When a trade closes](#when-a-trade-closes).
 
 ### Settings (inputs)
 
@@ -140,6 +142,39 @@ EURUSDm, USDJPYm, AUDUSDm and USDCADm, all H1). Each chart runs its own copy:
   a trade there at the same moment. It's still best to have one copy per pair.
 - If several copies send phone notifications at the same moment, MyBot waits
   and retries, because MT5 only accepts about 2 notifications per second.
+
+### When a trade closes
+
+All four bots (MyBot, Breakout, IndexDip and PlanTrader) send **one message**
+whenever one of their own trades closes, to the Experts tab and your phone:
+
+```
+MyBot: CLOSED SELL 0.05 lots on EURUSDm | entry 1.09397 | close 1.09033 | +18.20 USD (+0.60% of balance) | why: take profit
+```
+
+- **Result** is the trade's real result, costs included (swap, commission,
+  fees). The **%** compares it with the balance just before the trade closed.
+- **why** is one of:
+  - `take profit`: price reached the take profit.
+  - `stop loss`: price reached the stop loss the trade opened with.
+  - `break-even stop (stop loss moved from X to Y)`: price reached a stop
+    loss that had been moved to the entry price or better.
+  - `exit rule (...)`: the bot closed it by its own exit rule (Breakout,
+    IndexDip), followed by the reason, for example
+    `exit rule (day closed at 0.65412, below the 10-day low of 0.65450)`.
+  - `closed by hand in MT5` / `in the phone app` / `on the MT5 website`.
+  - Rarer: `stop out` (the broker closed it because the account ran short of
+    margin), `closed by a bot or script`.
+- Each trade is reported **once**, even with several copies of a bot running:
+  for each pair, a shared note (`MyBot.closed.<MagicNumber>.<pair>`, under
+  Tools → Global Variables, F3) remembers the last close reported.
+- If MT5 was closed or offline when a trade closed, the message comes when the
+  bot next runs (for closes in the last 7 days), with
+  `closed <date and time> server time (reported late)` at the end.
+- Trades you opened by hand, and other bots' trades, get no message.
+
+The code for this is in `TradeSafety.mqh` (part 2). MyBot keeps its own copy of
+the other safety code, so it includes only that part.
 
 ---
 
@@ -444,6 +479,164 @@ loss, and there were no errors.
 
 ---
 
+## PlanTrader
+
+PlanTrader has no strategy of its own. **You** decide the trade (buy or sell,
+entry, stop loss, three targets) and type it into the bot's inputs. The bot
+then carries out that one plan and looks after the trade. It follows every
+safety rule in `CLAUDE.md`: demo only, 1% risk, one trade per symbol, the 3%
+daily loss limit, and a stop loss sent with every order.
+
+What it does, step by step:
+
+1. **Waits** until the price touches `TriggerPrice`. For a buy it watches the
+   **Bid** (the price you can sell at, the one the chart normally shows). For
+   a sell it watches the **Ask** (the price you can buy at, a little higher).
+2. **Places a limit order** at `LimitPrice`, with the stop loss and take
+   profit attached. A limit order waits until the price comes to `LimitPrice`
+   or better. If the price is *already* there, it buys or sells straight away.
+3. **Sizes the trade** so that hitting the stop loses `RiskPercent` of the
+   balance (1%), rounded down.
+4. **Splits it into three positions**, one per target (40% / 35% / 25% by
+   default), each with its own take profit. If the trade is too small to split
+   (every part must be at least the broker's smallest lot, 0.01), it uses **one**
+   position with its take profit at TP2.
+5. **Moves the stop to the entry price** (break-even) on the positions still
+   open once target 1 is reached.
+6. **Cancels the plan** if the trigger isn't touched within `PlanExpiryHours`,
+   or if the price reaches the stop loss before the order fills.
+7. **Checks the prices first**, and refuses to start if they make no sense.
+8. **Reports every step** to the Experts log and your phone: waiting,
+   triggered, order placed, filled, stop moved, cancelled, finished. Each
+   position that closes (a target hit, the stop loss, the break-even stop, or
+   closed by hand) gets its own `CLOSED` message with its result and why (see
+   [When a trade closes](#when-a-trade-closes)).
+
+When the plan is over (finished or cancelled), PlanTrader **takes itself off
+the chart**, so the same plan can never run twice by accident.
+
+### How to fill in the inputs
+
+Open the chart of the symbol you want to trade (for example `XAUUSDm`), drag
+PlanTrader onto it, and fill in the **"Your trade plan"** group. Type prices
+exactly as the chart shows them (for example `2638.50` for gold, `1.08450` for
+EURUSD).
+
+| Input | What to type |
+|---|---|
+| `Direction` | Buy or Sell |
+| `TriggerPrice` | The price that starts the plan. Nothing happens until the price touches it. |
+| `LimitPrice` | Your entry price: where the limit order waits. |
+| `StopLoss` | Your stop loss price. Buy: below the entry. Sell: above it. |
+| `TP1Price`, `TP2Price`, `TP3Price` | Your three targets, nearest first. Buy: above the entry and going up. Sell: below it and going down. All three are needed. |
+| `TP1Percent`, `TP2Percent`, `TP3Percent` | How much of the trade closes at each target (40 / 35 / 25). They must add up to 100. A 0 means no position for that target. |
+| `MoveToBreakevenAfterTP1` | `true` = once target 1 is reached, the stop on the rest moves to the entry price. |
+| `PlanExpiryHours` | Cancel the plan if the trigger isn't touched within this many hours (24). 0 = no time limit. |
+| `RiskPercent` (in the "Safety" group) | % of your balance lost if the stop is hit (1.0). |
+| `MagicNumber` (in the "Other" group) | The bot's ID number. Only change it if you run two PlanTraders at once. |
+
+**Example (made-up numbers, not advice).** Gold is at 2,650 and you want to buy
+if it dips to 2,640:
+
+| Input | Value |
+|---|---|
+| `Direction` | Buy |
+| `TriggerPrice` | 2640.00 |
+| `LimitPrice` | 2638.00 |
+| `StopLoss` | 2630.00 |
+| `TP1Price` / `TP2Price` / `TP3Price` | 2650.00 / 2660.00 / 2675.00 |
+
+On a $10,000 demo account, 1% is $100. The stop is 8.00 below the entry, and
+one lot of gold is 100 ounces, so one lot would lose $800. The bot therefore
+trades 0.12 lots, split 0.05 / 0.04 / 0.03 over the three targets. For a
+**sell**, everything flips: the stop goes above the entry and the targets
+below it, and the trigger watches the Ask.
+
+Good to know:
+
+- **"Touch" works from either side.** If the price is already past the
+  trigger when you start, the plan waits for it to come back to the trigger.
+- **A limit on the other side of the trigger fills at once.** For example, a
+  buy with trigger 2640 and limit 2642: when the Bid touches 2640 the Ask is
+  normally already below 2642, so the bot buys straight away. The size is still worked
+  out from `LimitPrice`, so a better fill only means a smaller risk (unless the
+  broker fills worse than the price it showed, called "slippage").
+- **The time limit only counts until the trigger.** After that, the order waits
+  until it fills or the price reaches the stop.
+- **One trade per symbol.** When the plan triggers, it is skipped (and
+  cancelled) if any trade or waiting order is already on that symbol: another
+  bot's, or one you placed by hand. While its order waits, it is cancelled if
+  another trade opens on the symbol or the 3% daily loss limit is reached.
+- **After a restart it carries on.** The plan's progress is saved in MT5's global variables
+  (press F3 to see the ones starting with `PlanTrader.`). After MT5 restarts, or
+  you change the chart's timeframe, the bot carries on where it was instead of
+  starting again. Don't switch the chart to a **different symbol** while a plan
+  runs.
+- **Removing the bot** from the chart cancels the plan and deletes any order
+  still waiting. Open positions keep their stop loss and take profit, but the
+  stop is no longer moved to break-even. To carry on looking after them,
+  attach PlanTrader again with the same numbers.
+- It needs a **hedging** account (one that can hold several positions on one
+  symbol). Exness demo accounts are hedging accounts. On a "netting" account
+  it refuses to start.
+
+### How it was tested
+
+The tests use **PLANTEST**, a made-up market built by
+`strategy_tests/plan_tests/MakePlanTestSymbol.mq5`. It copies gold's trading
+conditions from Exness (100 ounces per lot, lots in steps of 0.01), but its
+prices are drawn by hand, tick by tick, so that each test walks the bot through
+particular steps. The prices are not gold's real prices. Each test is one
+`.ini` file in `strategy_tests/plan_tests`: $10,000 deposit, every tick, run in
+a **separate** copy of MT5 (never the live one).
+
+| # | Made-up plan | What happened | Result |
+|---|---|---|---|
+| 1 | Buy: trigger 1995, limit 1994, stop 1989, targets 2000 / 2005 / 2010 | Waited, triggered, three limit orders (0.08 / 0.07 / 0.05 lots) filled at 1993.997. Target 1 hit, stop moved to the entry, then targets 2 and 3 hit. | +$205.05 |
+| 2 | Sell: trigger 2005 (Ask), limit 2006, stop 2011, targets 2000 / 1995 / 1990 | Filled at 2006.004, target 1 hit (+$48.09), stop moved to the entry. The price came back and the break-even stop closed the rest. | +$48.07 |
+| 3 | Buy with the limit (1996) above the trigger (1995) | Bought 0.20 lots straight away at 1995.20, better than the limit. Then the price fell to the stop. | −$84.02 (0.84%) |
+| 4 | Buy with a very wide stop (50 below the entry) | Only 0.02 lots: too small to split, so one position. At target 1 the stop moved to the entry, and the position closed at TP2. | +$22.00 |
+| 5 | Buy: limit 1994, stop 1992 | For one moment the spread jumped to 2.70: the Bid fell below the stop while the Ask stayed above the limit, so nothing filled. The order was deleted and the plan cancelled. | $0 |
+| 6 | Buy with a trigger (1990) the price never touches | Waited from 9 Nov 00:00 and cancelled at 10 Nov 00:00, exactly 24 hours later. | $0 |
+| 7 | Buy with the stop **above** the entry | Refused to start: "the stop loss must be BELOW the entry". | $0 |
+| 8 | Sell with the targets **above** the entry | Refused to start: "the targets must be BELOW the entry". | $0 |
+| 9 | Percentages 40 / 35 / 30 (= 105) | Refused to start: "must add up to 100 (they add up to 105)". | $0 |
+
+All nine did exactly what the plan said. The tester log shows every order sent
+with its stop loss and take profit in the same request (for example `buy limit
+0.08 PLANTEST at 1994.000 sl: 1989.000 tp: 2000.000`). Risk sizing was right
+every time: $100 (1.00%) at the stop, or less when the fill was better
+(test 3). In test 2 the break-even stop filled 0.002 away from the entry, so
+those two positions lost $0.01 each. That is the "slippage" a break-even stop
+can still have.
+
+**Not covered by these tests** (they can't be made to happen in the Strategy
+Tester, or need a real account):
+- carrying on after an MT5 restart;
+- removing the bot from the chart;
+- "market closed" retries;
+- cancelling a waiting order because of the daily loss limit or another trade
+  on the symbol;
+- refusing a netting account;
+- the broker's real spreads, slippage and part-filled orders.
+
+Try a small plan on the demo account before relying on it.
+
+**To re-run the tests:**
+1. Make a separate MT5 copy and log in to a demo account there (step 1 of the
+   index rebuild below). The tester needs an account, and the script copies
+   `XAUUSDm`'s trading conditions.
+2. Copy `MakePlanTestSymbol.mq5` into `<copy>\MQL5\Scripts`, compile it in that
+   copy's MetaEditor, and run it on an `XAUUSDm` chart. It only creates PLANTEST;
+   it never trades.
+3. Copy `PlanTrader.ex5` into `<copy>\MQL5\Experts\MyBot`.
+4. Run each `.ini` with the command at its top.
+
+Note that the tester's end date means midnight at the *start* of that day, so
+each test ends on the day after its plan.
+
+---
+
 ## Files
 
 | File | What it is |
@@ -458,7 +651,10 @@ loss, and there were no errors.
 | `backtest_EURUSD_H1.ini` | The very first test, on MetaQuotes data, before the extra features existed. It has no input list, so it uses whatever settings the tester last had. |
 | `Breakout.mq5` | Strategy A: trades 20-day breakouts on daily candles and exits on a 10-day breakout the other way. Tested; it failed the pass rules. |
 | `IndexDip.mq5` | Strategy B: buys short dips in rising stock indices (see [IndexDip](#indexdip)) |
-| `TradeSafety.mqh` | The safety rules that Breakout and IndexDip share |
+| `PlanTrader.mq5` | Carries out one trade plan you type into its inputs (see [PlanTrader](#plantrader)) |
+| `TradeSafety.mqh` | Part 1: the safety rules that Breakout, IndexDip and PlanTrader share. Part 2: the `CLOSED` message that all four bots (MyBot too) send when a trade closes |
+| `strategy_tests/plan_tests/*.ini` | The nine PlanTrader tests in the table above |
+| `strategy_tests/plan_tests/MakePlanTestSymbol.mq5` | MT5 script that builds PLANTEST, the made-up market the PlanTrader tests run on (it never trades) |
 | `strategy_tests/*.ini` | Breakout and IndexDip on Exness price history: before 2023, and 2023 to today |
 | `strategy_tests/spx_history/*.ini` | IndexDip on S&P 500 history from 2000 (main run, 2008/2020/2022, 2007–2022 check, double-spread test) |
 | `strategy_tests/index_history/*.ini` | IndexDip on Nasdaq 100, Dow Jones and DAX history from 2000 |

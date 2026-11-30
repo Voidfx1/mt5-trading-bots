@@ -22,10 +22,11 @@
 //    moves. ATR (Average True Range) = how far price has moved per day lately.
 // 4. The safety rules come from TradeSafety.mqh: demo only, 1% risk per
 //    trade, one trade per symbol, 3% daily loss limit for the whole account,
-//    messages to the Experts log and your phone.
+//    messages to the Experts log and your phone, including a "CLOSED"
+//    message for every trade that closes (result and why it closed).
 //+------------------------------------------------------------------+
 #property copyright   "MyBot"
-#property version     "1.00"
+#property version     "1.01"
 #property description "Strategy B: S&P 500 dips. Buy above the 200-day SMA when RSI(2) < 10, exit above the 5-day SMA."
 #property description "Stop loss 3 x ATR(14). No take profit (exit rule). Buys only. DEMO only unless AllowLiveTrading = true."
 
@@ -105,6 +106,11 @@ int OnInit()
                BOT_NAME, _Symbol, safetyAccountChecked ? AccountTypeText() : "not checked yet (waiting for connection)",
                TrendSMAPeriod, RSIPeriod, RSIBuyBelow, ExitSMAPeriod, StopATRMultiplier, ATRPeriod, RiskPercent,
                DailyLossLimitPercent > 0.0 ? DoubleToString(DailyLossLimitPercent, 2) + "%" : "off");
+
+   // Report this bot's trades on this symbol when they close, starting
+   // with any that closed while the bot was off.
+   CloseReportWatch(_Symbol);
+   ReportClosedTrades();
    return INIT_SUCCEEDED;
 }
 
@@ -124,12 +130,22 @@ void OnTick()  { Process(); }
 void OnTimer() { Process(); }
 
 //+------------------------------------------------------------------+
+//| Runs every time something happens to a trade or order on the     |
+//| account. Used to report this bot's trades closing.               |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
+{
+   ReportClosedTrades();
+}
+
+//+------------------------------------------------------------------+
 //| Runs on every tick and every minute: exit first, then entry.     |
 //+------------------------------------------------------------------+
 void Process()
 {
    if(!SafetyAccountReady())
       return;                               // not connected yet, or not allowed to trade
+   ReportClosedTradesOncePerMinute();       // safety net in case a close was missed while MT5 was offline
 
    datetime today = iTime(_Symbol, PERIOD_D1, 0);
    if(today == 0)
