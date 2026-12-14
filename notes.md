@@ -79,7 +79,7 @@ Every bot has the same safety inputs: `AllowLiveTrading` false, `RiskPercent`
 1.0, `DailyLossLimitPercent` 3.0, `EnablePushNotifications` true,
 `RetrySeconds` 60 (retry when the market is closed).
 
-### MyBot (v1.22): 20/50 EMA crossover, any timeframe
+### MyBot (v1.23): 20/50 EMA crossover, any timeframe
 
 **Status: no reliable edge. Kept on demo for learning. Testing new settings
 was stopped on purpose** (more searching mainly finds settings that look good
@@ -91,13 +91,14 @@ by luck).
 | ATRPeriod / ATRMultiplier | 14 / 1.5 | Stop loss = 1.5 × ATR(14) |
 | RewardRatio | 2.0 | Take profit = 2 × stop distance |
 | TrendEMAPeriod | 200 | Reduced losses in both EURUSD periods |
-| UseTradingHours | true, 07:00–20:00 server time | Reduced losses in both EURUSD periods |
+| UseTradingHours | **false**: trades 24 hours a day | Owner's choice (14 Dec). The tests found fewer losses with it on (07:00–20:00); set it to true to bring the limit back |
 | ADXMinimum | 0 (off) | Didn't help EURUSD |
 | BreakevenAtR / BreakevenLockR | 1.0 / 0.1 | Kept because it was asked for; its effect was mixed |
 | TrailingATRMultiplier | 0 (off) | Didn't help |
 | MagicNumber | 20261123 | |
 
-- These defaults were chosen on **EURUSD H1**. That test wasn't fully clean
+- These defaults were chosen on **EURUSD H1**, with trading hours **on**
+  (they were switched off afterwards, see above). That test wasn't fully clean
   (2026 also helped choose). Whole period 2024–Nov 2026: +$15.87, profit factor
   1.02, i.e. break-even.
 - **Gold H1** (clean test): the settings chosen on 2024–2025 (trend 200, ADX
@@ -169,6 +170,8 @@ chart.**
 
 Open items, roughly in order. None of these has been started.
 
+0. **Compile MyBot 1.23 in MetaEditor (F7)** and check it shows 0 errors,
+   0 warnings. The 24-hour change was made where MetaEditor isn't available.
 1. **Try PlanTrader on the Exness demo** with a small plan, and check what the
    Strategy Tester couldn't:
    - carrying on after MT5 restarts,
@@ -194,6 +197,7 @@ Newest first. One line per decision.
 
 | Date | Decision |
 |---|---|
+| 2026-12-14 | MyBot trades 24 hours a day: trading hours off by default (v1.23). Tests had found fewer losses with them on. |
 | 2026-12-14 | Keep this notes.md file and update it whenever something new is decided. |
 | 2026-11-30 | Added PlanTrader (trade plan with 3 targets, 40/35/25, break-even after TP1, 24-hour expiry). |
 | 2026-11-30 | All four bots send one CLOSED message per closed trade, with result and reason. |

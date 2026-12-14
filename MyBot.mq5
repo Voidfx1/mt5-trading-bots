@@ -21,6 +21,7 @@
 //        its direction. Low ADX = price drifting sideways, which is when
 //        crossover bots lose the most.
 //      - Trading hours: only open trades during the busy hours of the day.
+//        Switched OFF by default, so the bot trades round the clock.
 // 4. Before trading it runs safety checks (demo account? already in a
 //    trade on this symbol? daily loss limit reached? lot size possible?
 //    ...). If any check fails it prints why and does nothing.
@@ -80,7 +81,7 @@
 //   favour by the same distance as your stop loss.
 //+------------------------------------------------------------------+
 #property copyright   "MyBot"
-#property version     "1.22"
+#property version     "1.23"
 #property description "20/50 EMA crossover bot. One trade per symbol, fixed % risk, SL and TP on every trade."
 #property description "Refuses to trade a real-money account unless AllowLiveTrading = true."
 
@@ -121,11 +122,16 @@ input double DailyLossLimitPercent = 3.0; // No new trades for the rest of the d
 // Defaults chosen from backtests on EURUSDm H1 (2024-2025, then checked on
 // 2026): the trend filter and trading hours reduced losses in BOTH periods;
 // the ADX filter did not help, so it starts switched off.
+// Trading hours are switched OFF anyway (version 1.23, the owner's choice),
+// so the bot can open trades at any hour, 24 hours a day. Keep in mind the
+// tests above found fewer losses with them on: late at night fewer people
+// trade, so the spread (the cost of each trade) is often wider. To bring the
+// time limit back, set UseTradingHours = true.
 input group "Filters (extra conditions a signal must pass)"
 input int    TrendEMAPeriod   = 200;      // Trend filter: only BUY above / SELL below this EMA (0 = off, 200 is common)
 input double ADXMinimum       = 0;        // Trend strength filter: skip signals when ADX is below this (0 = off, 20-25 is common)
 input int    ADXPeriod        = 14;       // ADX period (candles used to measure trend strength)
-input bool   UseTradingHours  = true;     // Only open trades between the hours below? (ignored on Daily and bigger charts)
+input bool   UseTradingHours  = false;    // Only open trades between the hours below? (false = trade 24 hours; ignored on Daily and bigger charts)
 input int    TradingStartHour = 7;        // First hour new trades may open (broker server time, 0-23)
 input int    TradingEndHour   = 20;       // New trades stop at this hour (broker server time, 1-24)
 

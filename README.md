@@ -29,7 +29,9 @@ a trade plan you type in yourself; see [PlanTrader](#plantrader).
    - **Trend strength filter (ADX):** skip signals when the trend is weak. ADX
      measures how *strong* a trend is, not which way it goes. Off by default.
    - **Trading hours:** only open trades between 07:00 and 20:00 broker server
-     time. Ignored on Daily and bigger charts.
+     time. **Off by default** (since version 1.23), so MyBot opens trades
+     24 hours a day whenever the market is open. Ignored on Daily and bigger
+     charts.
 3. **Runs safety checks** before every trade (see [Safety rules](#safety-rules)).
    If a check fails, it skips the signal and says why.
 4. **Opens one trade** with its stop loss and take profit attached:
@@ -71,7 +73,7 @@ Expert list → Properties → Inputs.
 | DailyLossLimitPercent | 3.0 | No new trades for the rest of the day after losing this % (0 = off) |
 | TrendEMAPeriod | 200 | Trend filter EMA (0 = off) |
 | ADXMinimum / ADXPeriod | 0 / 14 | Skip signals when ADX is below this (0 = off) |
-| UseTradingHours | true | Only open trades between the hours below |
+| UseTradingHours | false | Only open trades between the hours below (false = trade 24 hours a day) |
 | TradingStartHour / TradingEndHour | 7 / 20 | Trading window, broker server time |
 | BreakevenAtR | 1.0 | Move stop loss to break-even at this much profit, in R (0 = off) |
 | BreakevenLockR | 0.1 | Place it this many R past the entry, to cover costs |
@@ -221,9 +223,16 @@ increases the chance of finding one that only looks good by luck.
 
 ### EURUSD H1 ($1,000 start)
 
-**Chosen settings (MyBot's current defaults):** trend filter 200 EMA, trading
-hours 07:00–20:00, break-even at 1R, daily loss limit 3%. ADX filter and
-trailing stop off.
+**Chosen settings (MyBot's defaults up to version 1.22):** trend filter
+200 EMA, trading hours 07:00–20:00, break-even at 1R, daily loss limit 3%.
+ADX filter and trailing stop off.
+
+> **Changed in version 1.23:** trading hours are now **off** by default, so
+> MyBot trades 24 hours a day. This was the owner's choice, not a test result:
+> the tests found fewer losses *with* trading hours on, in both periods. (These
+> settings with trading hours off were one of the 192 combinations tried, but
+> their numbers weren't kept.) The tables below are for the settings above,
+> with trading hours **on**.
 
 > **Honesty note:** for EURUSD this was **not** a fully clean test. We tried all
 > 192 combinations on both periods and kept the features that reduced losses in
@@ -644,7 +653,7 @@ each test ends on the day after its plan.
 | `MyBot.mq5` | The bot's source code (plain-English comments throughout) |
 | `CLAUDE.md` | Rules to follow whenever the bot is changed |
 | `notes.md` | Short summary of every decision so far, and what's left to do |
-| `backtest_EURUSDm_H1_Exness.ini` | One backtest, EURUSD H1, current defaults |
+| `backtest_EURUSDm_H1_Exness.ini` | One backtest, EURUSD H1, the settings in the results tables (trading hours on) |
 | `backtest_EURUSDm_D1_Exness.ini` | One backtest, EURUSD Daily, current defaults |
 | `optimize_H1_2024-2025.ini`, `optimize_H1_2026.ini` | EURUSD: all 192 combinations, one file per period |
 | `gold_test/optimize_XAUUSDm_H1_2024-2025.ini` | Gold: all 96 combinations, 2024–2025 only |
