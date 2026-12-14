@@ -36,3 +36,12 @@ any of the bots.
 
 - Compile with MetaEditor from the command line and fix until the result is
   **0 errors, 0 warnings**.
+
+## Project notes (notes.md)
+
+- `notes.md` records every decision made about the bots (settings, rules,
+  test results, what's left to do). Read it at the start of a session.
+- **Whenever something new is decided, update `notes.md` in the same
+  session:** change the right section, tick off or add items under
+  "Left to do", and add one dated line to the Decision log (newest first).
+  Commit it together with the change it describes.

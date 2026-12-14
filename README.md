@@ -643,6 +643,7 @@ each test ends on the day after its plan.
 |---|---|
 | `MyBot.mq5` | The bot's source code (plain-English comments throughout) |
 | `CLAUDE.md` | Rules to follow whenever the bot is changed |
+| `notes.md` | Short summary of every decision so far, and what's left to do |
 | `backtest_EURUSDm_H1_Exness.ini` | One backtest, EURUSD H1, current defaults |
 | `backtest_EURUSDm_D1_Exness.ini` | One backtest, EURUSD Daily, current defaults |
 | `optimize_H1_2024-2025.ini`, `optimize_H1_2026.ini` | EURUSD: all 192 combinations, one file per period |
