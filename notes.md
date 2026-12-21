@@ -173,12 +173,14 @@ chart.**
 ## 6. Demo test running now
 
 - **What:** MyBot on **XAUUSDm, EURUSDm and EURGBPm**, default settings,
-  one chart per pair. H1 is the timeframe that was tested (not confirmed yet
-  which one the charts use).
-- **How long:** about one month, from December 2026.
-- **Account:** the $10,000 Exness demo. **No trades opened by hand on it**
-  during the test: they would block the bot on that pair and count towards
-  the 3% daily loss limit.
+  one chart per pair, on **H1** (the timeframe that was tested).
+- **How long:** about one month, from 21 December 2026.
+- **Account:** the $10,000 Exness demo (hedging). **No trades opened by hand
+  on it** during the test: they would block the bot on that pair and count
+  towards the 3% daily loss limit.
+- **Computer:** MT5 runs on a laptop. It must stay on, awake and online for
+  the whole month (sleep set to Never, closing the lid set to Do nothing,
+  plugged in).
 - **What to expect:** in the EURUSD tests MyBot made about one trade a week
   per pair, and the two averages crossed about twice a week (each cross gives
   either a trade or a "skipped" message with the reason). So a month on three
@@ -186,11 +188,19 @@ chart.**
 - **Keep in mind:** the settings were chosen on EURUSD. EURGBP was never
   tested, and on gold the tests lost money in 2026. Christmas and New Year
   weeks are quiet, with wider spreads.
-- **Status (21 Dec):** no trade and no message seen yet since the balance was
-  reset. Being checked: is MT5 running on a computer (the phone app can't run
-  bots), logged in to this account, with MyBot on all three charts and Algo
-  Trading on? The Experts tab should show a `MyBot: started on ...` line for
-  each pair.
+- **Status (21 Dec, from screenshots of MT5):**
+  - MyBot started on all three charts at about 20:04 server time on 21 Dec
+    (21:04 on the laptop). No MyBot lines before that, so it wasn't running
+    earlier in the week: that's why there were no trades.
+  - Working: demo account confirmed, Algo Trading on, no warning about phone
+    notifications.
+  - To fix: the gold chart is on **M15**, not H1. Trading hours are still
+    **07:00–20:00** on all three charts (the laptop runs version 1.22, or
+    the charts kept the old input); set `UseTradingHours` to false on each,
+    as decided on 14 Dec.
+  - A separate indicator (PcJ TI v3.11) is on the gold and EURUSD charts.
+    Its "no new entries" messages are advice for the trader; MyBot doesn't
+    read it, so it can't block MyBot.
 
 ## 7. Left to do
 
