@@ -8,7 +8,7 @@ quick summary.
 (in the right section, plus one line in the [Decision log](#decision-log)).
 CLAUDE.md tells every Claude session to do this.
 
-*Last updated: 14 December 2026*
+*Last updated: 21 December 2026*
 
 ---
 
@@ -72,6 +72,10 @@ These are in [CLAUDE.md](CLAUDE.md) and are built into every bot.
   PlanTrader needs this.
 - Phone notifications use the **MetaQuotes ID** from the MT5 phone app
   (MT5 on the PC: Tools → Options → Notifications).
+- **Demo balance: $10,000** (set in December 2026). Before that, trades
+  opened by hand on BTCUSDm (14 Dec) had taken it from $393.91 to $140.78,
+  too small for the 1% rule: even 0.01 lots risked more than 1% on most
+  pairs, so the bots skipped nearly every signal.
 
 ## 5. The bots
 
@@ -166,7 +170,29 @@ chart.**
 
 ---
 
-## 6. Left to do
+## 6. Demo test running now
+
+- **What:** MyBot on **XAUUSDm, EURUSDm and EURGBPm**, default settings,
+  one chart per pair. H1 is the timeframe that was tested (not confirmed yet
+  which one the charts use).
+- **How long:** about one month, from December 2026.
+- **Account:** the $10,000 Exness demo. **No trades opened by hand on it**
+  during the test: they would block the bot on that pair and count towards
+  the 3% daily loss limit.
+- **What to expect:** in the EURUSD tests MyBot made about one trade a week
+  per pair, and the two averages crossed about twice a week (each cross gives
+  either a trade or a "skipped" message with the reason). So a month on three
+  pairs means roughly 10–15 trades, a small sample.
+- **Keep in mind:** the settings were chosen on EURUSD. EURGBP was never
+  tested, and on gold the tests lost money in 2026. Christmas and New Year
+  weeks are quiet, with wider spreads.
+- **Status (21 Dec):** no trade and no message seen yet since the balance was
+  reset. Being checked: is MT5 running on a computer (the phone app can't run
+  bots), logged in to this account, with MyBot on all three charts and Algo
+  Trading on? The Experts tab should show a `MyBot: started on ...` line for
+  each pair.
+
+## 7. Left to do
 
 Open items, roughly in order. None of these has been started.
 
@@ -190,6 +216,8 @@ Open items, roughly in order. None of these has been started.
    the broker's midnight (about 5.6 points) is 8 × what the test assumed.
 5. **Breakout: write its test numbers in the README.** The README says it
    failed but doesn't show the results table.
+6. **After the month-long demo test:** compare MyBot's demo results on each
+   pair with the test results.
 
 ## Decision log
 
@@ -197,6 +225,8 @@ Newest first. One line per decision.
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | One-month demo test of MyBot on XAUUSDm, EURUSDm and EURGBPm; no trades opened by hand on that account. |
+| 2026-12-21 | Demo balance set to $10,000 so the 1% rule can work. |
 | 2026-12-14 | MyBot trades 24 hours a day: trading hours off by default (v1.23). Tests had found fewer losses with them on. |
 | 2026-12-14 | Keep this notes.md file and update it whenever something new is decided. |
 | 2026-11-30 | Added PlanTrader (trade plan with 3 targets, 40/35/25, break-even after TP1, 24-hour expiry). |
