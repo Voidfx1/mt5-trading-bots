@@ -38,7 +38,10 @@
 // 6. Every trade opened, every trade closed and every signal skipped is
 //    printed in the Experts log, and (if EnablePushNotifications is true)
 //    also sent as a push notification to the MetaTrader 5 app on your
-//    phone. The "CLOSED" message says how the trade went (entry, close,
+//    phone. The "OPENED" message also says WHY the trade was opened (the
+//    main reason, in a few words), and a second line in the Experts log
+//    gives the same reason with the actual numbers.
+//    The "CLOSED" message says how the trade went (entry, close,
 //    result in money and % of balance) and why it closed (take profit,
 //    stop loss, break-even stop...). That part lives in TradeSafety.mqh,
 //    shared with the other bots.
@@ -81,7 +84,7 @@
 //   favour by the same distance as your stop loss.
 //+------------------------------------------------------------------+
 #property copyright   "MyBot"
-#property version     "1.23"
+#property version     "1.24"
 #property description "20/50 EMA crossover bot. One trade per symbol, fixed % risk, SL and TP on every trade."
 #property description "Refuses to trade a real-money account unless AllowLiveTrading = true."
 
@@ -199,6 +202,8 @@ enum TRADE_ATTEMPT
 bool            pendingSignal    = false;
 ENUM_ORDER_TYPE pendingOrderType = ORDER_TYPE_BUY;  // BUY or SELL
 double          pendingAtr       = 0.0;             // ATR value from the signal candle
+string          pendingWhy       = "";              // why the signal is a trade (short, for the OPENED message)
+string          pendingWhyDetail = "";              // the same reason with the numbers (Experts log only)
 datetime        pendingBarTime   = 0;               // opening time of the candle the signal belongs to
 datetime        nextRetryTime    = 0;               // don't try again before this time
 
@@ -483,7 +488,14 @@ void OnTick()
       return;
    }
 
-   HandleSignal(orderType, atr[0], currentBarTime);
+   // --- 7. Write down WHY this is a trade -----------------------------
+   // Done now, while the numbers that made the decision are still at hand,
+   // so the OPENED message can say exactly why the trade was opened.
+   string why       = "";
+   string whyDetail = "";
+   DescribeSignal(orderType, fastEma, slowEma, trendEma, adx, currentBarTime, why, whyDetail);
+
+   HandleSignal(orderType, atr[0], currentBarTime, why, whyDetail);
 }
 
 //+------------------------------------------------------------------+
@@ -552,15 +564,18 @@ bool PassesFilters(const ENUM_ORDER_TYPE orderType, const double &adx[], const d
 //| Deals with a fresh signal: tries to open the trade, and if the   |
 //| market is closed, remembers the signal so OnTick can try again.  |
 //+------------------------------------------------------------------+
-void HandleSignal(const ENUM_ORDER_TYPE orderType, const double atrValue, const datetime barTime)
+void HandleSignal(const ENUM_ORDER_TYPE orderType, const double atrValue, const datetime barTime,
+                  const string why, const string whyDetail)
 {
-   if(TryOpenTrade(orderType, atrValue) != ATTEMPT_MARKET_CLOSED)
+   if(TryOpenTrade(orderType, atrValue, why, whyDetail) != ATTEMPT_MARKET_CLOSED)
       return;                               // opened, or skipped for good (already reported)
 
    // The market is closed right now. Remember the signal and try again later.
    pendingSignal    = true;
    pendingOrderType = orderType;
    pendingAtr       = atrValue;
+   pendingWhy       = why;
+   pendingWhyDetail = whyDetail;
    pendingBarTime   = barTime;
    nextRetryTime    = TimeCurrent() + RetrySeconds;
 
@@ -575,7 +590,7 @@ void HandleSignal(const ENUM_ORDER_TYPE orderType, const double atrValue, const 
 //+------------------------------------------------------------------+
 void RetryPendingSignal()
 {
-   if(TryOpenTrade(pendingOrderType, pendingAtr) == ATTEMPT_MARKET_CLOSED)
+   if(TryOpenTrade(pendingOrderType, pendingAtr, pendingWhy, pendingWhyDetail) == ATTEMPT_MARKET_CLOSED)
       nextRetryTime = TimeCurrent() + RetrySeconds;   // still closed: wait, then try again
    else
       pendingSignal = false;                          // done: opened, or skipped (already reported)
@@ -588,7 +603,8 @@ void RetryPendingSignal()
 //| prints nothing and returns ATTEMPT_MARKET_CLOSED, so the caller  |
 //| can decide to try again later.                                   |
 //+------------------------------------------------------------------+
-TRADE_ATTEMPT TryOpenTrade(const ENUM_ORDER_TYPE orderType, const double atrValue)
+TRADE_ATTEMPT TryOpenTrade(const ENUM_ORDER_TYPE orderType, const double atrValue,
+                           const string why, const string whyDetail)
 {
    bool   isBuy = (orderType == ORDER_TYPE_BUY);
    string side  = SideText(orderType);
@@ -644,7 +660,7 @@ TRADE_ATTEMPT TryOpenTrade(const ENUM_ORDER_TYPE orderType, const double atrValu
       PrintSkip(side, "another copy of MyBot is opening a trade on " + _Symbol + " right now");
       return ATTEMPT_FINISHED;
    }
-   TRADE_ATTEMPT outcome = CheckAndSendOrder(orderType, atrValue);
+   TRADE_ATTEMPT outcome = CheckAndSendOrder(orderType, atrValue, why, whyDetail);
    ReleaseSymbolLock();
    return outcome;
 }
@@ -654,7 +670,8 @@ TRADE_ATTEMPT TryOpenTrade(const ENUM_ORDER_TYPE orderType, const double atrValu
 //| by another copy on the same symbol, then sending the order.      |
 //| Only called while this copy holds the symbol's lock.             |
 //+------------------------------------------------------------------+
-TRADE_ATTEMPT CheckAndSendOrder(const ENUM_ORDER_TYPE orderType, const double atrValue)
+TRADE_ATTEMPT CheckAndSendOrder(const ENUM_ORDER_TYPE orderType, const double atrValue,
+                                const string why, const string whyDetail)
 {
    bool   isBuy = (orderType == ORDER_TYPE_BUY);
    string side  = SideText(orderType);
@@ -766,10 +783,22 @@ TRADE_ATTEMPT CheckAndSendOrder(const ENUM_ORDER_TYPE orderType, const double at
    // lot size down. Show the real figure so the message is honest.
    double actualRiskPercent = moneyAtRisk / AccountInfoDouble(ACCOUNT_BALANCE) * 100.0;
 
-   Report(StringFormat("MyBot: OPENED %s %s lots on %s at %s | SL %s | TP %s | risk %.2f %s (%.2f%% of balance)",
+   // The main reason goes at the end of the OPENED message, so it reaches
+   // your phone too. It is kept short because a phone notification can
+   // only hold 255 characters.
+   Report(StringFormat("MyBot: OPENED %s %s lots on %s at %s | SL %s | TP %s | risk %.2f %s (%.2f%% of balance) | why: %s",
                        side, LotsToString(lots), _Symbol,
                        DoubleToString(filledAt, _Digits), DoubleToString(sl, _Digits), DoubleToString(tp, _Digits),
-                       moneyAtRisk, AccountInfoString(ACCOUNT_CURRENCY), actualRiskPercent));
+                       moneyAtRisk, AccountInfoString(ACCOUNT_CURRENCY), actualRiskPercent, why));
+
+   // The same reason with the actual numbers, plus how the stop loss and
+   // take profit were placed. Experts log only (too long for the phone).
+   Print(whyDetail);
+   Print(StringFormat("MyBot: WHY these prices - the stop loss is %s away from the entry (%.2f x ATR(%d) of %s, " +
+                      "how far price has been moving per candle lately). The take profit is %.2f x that distance. " +
+                      "The lot size makes hitting the stop loss lose about %.2f%% of the balance.",
+                      DoubleToString(MathAbs(entry - sl), _Digits), ATRMultiplier, ATRPeriod, DoubleToString(atrValue, _Digits),
+                      RewardRatio, actualRiskPercent));
    return ATTEMPT_FINISHED;
 }
 
@@ -1251,6 +1280,56 @@ string AccountTypeText()
    if(mode == ACCOUNT_TRADE_MODE_DEMO)    return "DEMO";
    if(mode == ACCOUNT_TRADE_MODE_CONTEST) return "CONTEST";
    return "REAL-MONEY";
+}
+
+//+------------------------------------------------------------------+
+//| Writes down, in plain words, WHY a signal is a trade.            |
+//|   why       = the main reason in a few words. It goes at the end |
+//|               of the OPENED message, so also to your phone.      |
+//|   whyDetail = the same reason with the actual numbers, for the   |
+//|               Experts log.                                       |
+//| Only the filters that are switched on are mentioned. A filter    |
+//| that is off had no say in the decision.                          |
+//+------------------------------------------------------------------+
+void DescribeSignal(const ENUM_ORDER_TYPE orderType, const double &fastEma[], const double &slowEma[],
+                    const double &trendEma[], const double &adx[], const datetime candleEnd,
+                    string &why, string &whyDetail)
+{
+   bool   isBuy     = (orderType == ORDER_TYPE_BUY);
+   string direction = isBuy ? "above" : "below";
+   string wasSide   = isBuy ? "at or below" : "at or above";
+
+   // EnumToString gives names like "PERIOD_H1". Cutting off the first 7
+   // letters ("PERIOD_") leaves just "H1", which is shorter to read.
+   string timeframe = StringSubstr(EnumToString(_Period), 7);
+
+   // 1. The main reason: the fast line crossed the slow line.
+   //    In these arrays [0] = the candle that just closed, [1] = the one before.
+   why = StringFormat("%d EMA crossed %s %d EMA on %s", FastEMAPeriod, direction, SlowEMAPeriod, timeframe);
+   whyDetail = StringFormat("MyBot: WHY %s on %s - on the %s candle that closed at %s server time, " +
+                            "the %d EMA (%s) moved %s the %d EMA (%s). One candle earlier it was %s it (%s vs %s).",
+                            SideText(orderType), _Symbol, timeframe, TimeToString(candleEnd, TIME_DATE | TIME_MINUTES),
+                            FastEMAPeriod, DoubleToString(fastEma[0], _Digits), direction,
+                            SlowEMAPeriod, DoubleToString(slowEma[0], _Digits),
+                            wasSide, DoubleToString(fastEma[1], _Digits), DoubleToString(slowEma[1], _Digits));
+
+   // 2. The trend filter, if it is on (then its value was read, so the array isn't empty).
+   if(ArraySize(trendEma) > 0)
+   {
+      double lastClose = iClose(_Symbol, _Period, 1);   // the candle that just closed
+      why += StringFormat(", price %s %d EMA (%s)", direction, TrendEMAPeriod, isBuy ? "uptrend" : "downtrend");
+      whyDetail += StringFormat(" The candle closed at %s, %s the %d EMA (%s), so the long-term trend is %s.",
+                                DoubleToString(lastClose, _Digits), direction, TrendEMAPeriod,
+                                DoubleToString(trendEma[0], _Digits), isBuy ? "up" : "down");
+   }
+
+   // 3. The trend strength filter, if it is on.
+   if(ArraySize(adx) > 0)
+   {
+      why += StringFormat(", ADX %.1f (strong trend)", adx[0]);
+      whyDetail += StringFormat(" ADX is %.1f, not below the minimum of %.1f, so the trend is strong enough.",
+                                adx[0], ADXMinimum);
+   }
 }
 
 //+------------------------------------------------------------------+

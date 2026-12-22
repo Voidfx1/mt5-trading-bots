@@ -55,7 +55,9 @@ a trade plan you type in yourself; see [PlanTrader](#plantrader).
 8. **Tells you what it's doing.** Every trade opened, trade closed, signal
    skipped, signal waiting and stop loss moved to break-even is written in the
    MT5 **Experts** tab and, if switched on, sent as a push notification to the
-   MetaTrader 5 phone app. See [When a trade closes](#when-a-trade-closes).
+   MetaTrader 5 phone app. Each trade opened says **why** it was opened; see
+   [When a trade opens](#when-a-trade-opens) and
+   [When a trade closes](#when-a-trade-closes).
 
 ### Settings (inputs)
 
@@ -144,6 +146,30 @@ EURUSDm, USDJPYm, AUDUSDm and USDCADm, all H1). Each chart runs its own copy:
   a trade there at the same moment. It's still best to have one copy per pair.
 - If several copies send phone notifications at the same moment, MyBot waits
   and retries, because MT5 only accepts about 2 notifications per second.
+
+### When a trade opens
+
+Since version 1.24, MyBot's `OPENED` message ends with the **main reason** it
+opened the trade, so you see it on your phone too. For example (made-up
+numbers):
+
+```
+MyBot: OPENED BUY 0.54 lots on EURUSDm at 1.06982 | SL 1.06800 | TP 1.07346 | risk 98.28 USD (0.98% of balance) | why: 20 EMA crossed above 50 EMA on H1, price above 200 EMA (uptrend)
+```
+
+- The reason only names the filters that are switched on. With the ADX
+  filter on it adds, for example, `ADX 27.3 (strong trend)`.
+- Two more lines go to the **Experts** tab only (too long for the phone): the
+  same reason with the actual numbers, and how the stop loss, take profit and
+  lot size were worked out:
+
+```
+MyBot: WHY BUY on EURUSDm - on the H1 candle that closed at 2026.12.22 14:00 server time, the 20 EMA (1.06951) moved above the 50 EMA (1.06942). One candle earlier it was at or below it (1.06935 vs 1.06940). The candle closed at 1.06975, above the 200 EMA (1.06850), so the long-term trend is up.
+MyBot: WHY these prices - the stop loss is 0.00182 away from the entry (1.50 x ATR(14) of 0.00121, how far price has been moving per candle lately). The take profit is 2.00 x that distance. The lot size makes hitting the stop loss lose about 0.98% of the balance.
+```
+
+This only changes the messages. MyBot decides and places its trades exactly
+as before.
 
 ### When a trade closes
 

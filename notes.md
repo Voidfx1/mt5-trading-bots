@@ -8,7 +8,7 @@ quick summary.
 (in the right section, plus one line in the [Decision log](#decision-log)).
 CLAUDE.md tells every Claude session to do this.
 
-*Last updated: 21 December 2026*
+*Last updated: 22 December 2026*
 
 ---
 
@@ -83,7 +83,7 @@ Every bot has the same safety inputs: `AllowLiveTrading` false, `RiskPercent`
 1.0, `DailyLossLimitPercent` 3.0, `EnablePushNotifications` true,
 `RetrySeconds` 60 (retry when the market is closed).
 
-### MyBot (v1.23): 20/50 EMA crossover, any timeframe
+### MyBot (v1.24): 20/50 EMA crossover, any timeframe
 
 **Status: no reliable edge. Kept on demo for learning. Testing new settings
 was stopped on purpose** (more searching mainly finds settings that look good
@@ -110,6 +110,12 @@ by luck).
   Conclusion: they were a fit to the past. They are **not** MyBot's defaults.
 - It can run on several charts at once, one per pair. A shared lock stops two
   copies on the same pair opening trades at the same moment.
+- **Says why it opened a trade** (since 1.24): the `OPENED` message ends with
+  `why:` and the main reason (for example "20 EMA crossed above 50 EMA on H1,
+  price above 200 EMA (uptrend)"), so it reaches the phone. The Experts log
+  also gets the same reason with the numbers, and how the stop loss, take
+  profit and lot size were worked out. Messages only: the trading rules are
+  unchanged, so the demo test carries on.
 
 ### Breakout (v1.01): strategy A, daily candles
 
@@ -198,6 +204,7 @@ chart.**
     **07:00–20:00** on all three charts (the laptop runs version 1.22, or
     the charts kept the old input); set `UseTradingHours` to false on each,
     as decided on 14 Dec.
+  - 22 Dec: MyBot opened its first trade of the test.
   - A separate indicator (PcJ TI v3.11) is on the gold and EURUSD charts.
     Its "no new entries" messages are advice for the trader; MyBot doesn't
     read it, so it can't block MyBot.
@@ -206,8 +213,10 @@ chart.**
 
 Open items, roughly in order. None of these has been started.
 
-0. **Compile MyBot 1.23 in MetaEditor (F7)** and check it shows 0 errors,
-   0 warnings. The 24-hour change was made where MetaEditor isn't available.
+0. **Compile MyBot 1.24 in MetaEditor (F7)** and check it shows 0 errors,
+   0 warnings. Versions 1.23 (24 hours) and 1.24 (why it opened) were made
+   where MetaEditor isn't available. The laptop still needs the new
+   MyBot.mq5 from the `claude/magical-ride-x688p2` branch on GitHub.
 1. **Try PlanTrader on the Exness demo** with a small plan, and check what the
    Strategy Tester couldn't:
    - carrying on after MT5 restarts,
@@ -235,6 +244,7 @@ Newest first. One line per decision.
 
 | Date | Decision |
 |---|---|
+| 2026-12-22 | MyBot's OPENED message says why it opened the trade (v1.24). Messages only; trading unchanged. |
 | 2026-12-21 | One-month demo test of MyBot on XAUUSDm, EURUSDm and EURGBPm; no trades opened by hand on that account. |
 | 2026-12-21 | Demo balance set to $10,000 so the 1% rule can work. |
 | 2026-12-14 | MyBot trades 24 hours a day: trading hours off by default (v1.23). Tests had found fewer losses with them on. |
