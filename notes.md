@@ -200,11 +200,10 @@ chart.**
     earlier in the week: that's why there were no trades.
   - Working: demo account confirmed, Algo Trading on, no warning about phone
     notifications.
-  - To fix (seen on 21 Dec; not yet confirmed fixed): the gold chart was on
-    **M15**, not H1, and trading hours were still **07:00–20:00** on all
-    three charts (the laptop ran version 1.22 then). Set `UseTradingHours`
-    to false on each, as decided on 14 Dec. Confirmed fixed when the Experts
-    tab shows `started on XAUUSDm PERIOD_H1` and `trading hours off`.
+  - **Fixed (confirmed 22 Dec):** on 21 Dec the gold chart was on M15 and
+    trading hours were still 07:00–20:00. Now all three charts run on **H1**
+    with **trading hours off** (the Experts tab says so), as decided on
+    14 Dec.
   - 22 Dec: the laptop now runs **MyBot 1.24**, compiled in MetaEditor with
     0 errors, 0 warnings.
   - 22 Dec: MyBot opened its first trade of the test.
