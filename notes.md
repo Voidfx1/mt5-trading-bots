@@ -237,6 +237,17 @@ Open items, roughly in order. None of these has been started.
    failed but doesn't show the results table.
 6. **After the month-long demo test:** compare MyBot's demo results on each
    pair with the test results.
+7. **Idea, not decided: a bot built on the teacher's indicator** (PcJ TI
+   v3.11). Reviewed on 22 Dec. Its "CANDIDATE" alerts follow exact rules: a
+   limit order at the edge of a 1-hour fair value gap (a gap left by a fast
+   move), a stop beyond the move, three targets, and filters for S/R zones,
+   trend and range. So a bot could follow them and be tested. It only uses
+   finished candles (no future data), but nothing shows yet that it makes
+   money: the teacher's procedure file has no test results. A bot can't read
+   its zones or alerts directly (only its three SMA lines), so its rules
+   would have to be copied into a new bot, tested in the Strategy Tester
+   first, and kept off the demo account while MyBot's test runs. Waiting for
+   the go-ahead. The teacher's files are not stored in this folder.
 
 ## Decision log
 
