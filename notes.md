@@ -200,10 +200,13 @@ chart.**
     earlier in the week: that's why there were no trades.
   - Working: demo account confirmed, Algo Trading on, no warning about phone
     notifications.
-  - To fix: the gold chart is on **M15**, not H1. Trading hours are still
-    **07:00–20:00** on all three charts (the laptop runs version 1.22, or
-    the charts kept the old input); set `UseTradingHours` to false on each,
-    as decided on 14 Dec.
+  - To fix (seen on 21 Dec; not yet confirmed fixed): the gold chart was on
+    **M15**, not H1, and trading hours were still **07:00–20:00** on all
+    three charts (the laptop ran version 1.22 then). Set `UseTradingHours`
+    to false on each, as decided on 14 Dec. Confirmed fixed when the Experts
+    tab shows `started on XAUUSDm PERIOD_H1` and `trading hours off`.
+  - 22 Dec: the laptop now runs **MyBot 1.24**, compiled in MetaEditor with
+    0 errors, 0 warnings.
   - 22 Dec: MyBot opened its first trade of the test.
   - A separate indicator (PcJ TI v3.11) is on the gold and EURUSD charts.
     Its "no new entries" messages are advice for the trader; MyBot doesn't
@@ -213,10 +216,8 @@ chart.**
 
 Open items, roughly in order. None of these has been started.
 
-0. **Compile MyBot 1.24 in MetaEditor (F7)** and check it shows 0 errors,
-   0 warnings. Versions 1.23 (24 hours) and 1.24 (why it opened) were made
-   where MetaEditor isn't available. The laptop still needs the new
-   MyBot.mq5 from the `claude/magical-ride-x688p2` branch on GitHub.
+0. ~~Compile MyBot 1.24 in MetaEditor (F7).~~ **Done 22 Dec:** compiled on
+   the laptop with 0 errors, 0 warnings (this also covers 1.23).
 1. **Try PlanTrader on the Exness demo** with a small plan, and check what the
    Strategy Tester couldn't:
    - carrying on after MT5 restarts,
